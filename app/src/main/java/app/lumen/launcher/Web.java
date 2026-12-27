@@ -28,6 +28,8 @@ final class Web {
         web.setFocusable(true);
         web.setFocusableInTouchMode(true);
         if (Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false);
+        // Lets chrome://inspect on a computer connected by adb see the launcher's page, for fixing layout on the TV.
+        WebView.setWebContentsDebuggingEnabled(true);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);           // settings + caches live in localStorage

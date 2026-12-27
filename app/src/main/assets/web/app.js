@@ -69,7 +69,18 @@
   }
   window.LumenUI = {
     // Portrait posters sit whole over a blurred copy; landscape stills fill the card.
-    orient(el) { if (el.naturalHeight > el.naturalWidth * 1.05) el.parentElement.classList.add('portrait'); },
+    // A live CSS blur on every card was too heavy for the SHIELD's GPU and stalled the row animations,
+    // so the backdrop is the poster drawn once into a tiny canvas and stretched, which looks the same.
+    orient(el) {
+      if (el.naturalHeight <= el.naturalWidth * 1.05) return;
+      const t = el.parentElement; t.classList.add('portrait');
+      try {
+        const c = document.createElement('canvas'); c.width = 24; c.height = 14;
+        const x = c.getContext('2d'); x.filter = 'blur(1px)';
+        x.drawImage(el, 0, el.naturalHeight * .3, el.naturalWidth, el.naturalWidth * 9 / 16, 0, 0, 24, 14);
+        t.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.45)), url(' + c.toDataURL() + ')';
+      } catch (e) { /* plain dark backdrop */ }
+    },
     toIcon(el) {
       const t = el.parentElement, pkg = decodeURIComponent(el.src.split('/').pop());
       const app = S.byPkg[pkg] || { pkg, label: el.alt };
@@ -104,7 +115,7 @@
     const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open) });
     const u = L.art(x.art);
     return '<div class="tile media' + (u ? '' : ' noart') + '" data-f="' + esc(id) + '">' +
-      (u ? '<img class="bg" alt="" src="' + esc(u) + '"><img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '') +
+      (u ? '<img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '') +
       '<div class="mcap"><div class="mt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ms">' + esc(x.sub) + '</div>' : '') + '</div>' +
       (x.pct ? '<i class="bar"><b style="width:' + x.pct + '%"></b></i>' : '') + '</div>';
   }
@@ -564,8 +575,15 @@
 
   function move(dir) {
     if (S.moving && S.view === 'home' && (dir === 'left' || dir === 'right')) return shift(dir === 'left' ? -1 : 1);
-    const c = cur(), items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
+    const c = cur();
+    let items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
     if (!c || !layer().contains(c)) { setFocus(items[0]); return; }
+    const tr = c.closest('.track');
+    if (tr && (dir === 'left' || dir === 'right')) {   // sideways never jumps to another row
+      const sib = Array.from(tr.children), i = sib.indexOf(c) + (dir === 'left' ? -1 : 1);
+      if (sib[i]) setFocus(sib[i]);
+      return;
+    }
     const r = c.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     let best = null, bs = Infinity;
     for (const el of items) {

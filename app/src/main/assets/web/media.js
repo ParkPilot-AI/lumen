@@ -223,12 +223,15 @@
   if (L.isNative) return;
   const scene = i => {
     const hue = (i * 47) % 360;
+    if (i % 2) return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(' + hue + ',55%,45%)"/><stop offset="1" stop-color="hsl(' + ((hue + 40) % 360) + ',50%,14%)"/></linearGradient></defs><rect width="400" height="600" fill="url(#a)"/><circle cx="200" cy="230" r="110" fill="hsl(' + hue + ',70%,75%)" opacity=".3"/></svg>');
     return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(' + hue + ',45%,30%)"/><stop offset="1" stop-color="hsl(' + ((hue + 60) % 360) + ',50%,12%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#a)"/><circle cx="' + (140 + i * 61 % 360) + '" cy="120" r="90" fill="hsl(' + hue + ',70%,70%)" opacity=".18"/><path d="M0 300 Q160 ' + (200 + i * 13 % 60) + ' 320 280 T640 260 V360 H0Z" fill="#000" opacity=".35"/></svg>');
   };
   // Made-up titles: the preview's stand-ins, not real programmes.
   const cw = [
     ['episode', 'The Lighthouse Keepers', 2, 4, 'Fog Warning', 2340, 1100], ['movie', 'Northern Lines', 0, 0, '', 6600, 2400],
     ['episode', 'Kitchen Brigade', 5, 9, 'Service', 2700, 0, true], ['episode', 'Deep Field', 1, 2, 'Signal', 3000, 900],
+    ['movie', 'Quiet Harbour', 0, 0, '', 5800, 3100], ['episode', 'The Long Road', 3, 1, 'Departure', 2900, 600],
+    ['episode', 'Salt Flats', 1, 5, 'Mirage', 2600, 2000], ['movie', 'Paper Moons', 0, 0, '', 6100, 1500],
   ];
   const rows = cw.map((c, i) => ({ key: c[0] + ':' + i, pos: c[6], dur: c[5], upNext: !!c[7], watched: false, updatedAt: Date.now() - i * 3600e3,
     item: c[0] === 'movie' ? { kind: 'movie', id: 100 + i, name: c[1], icon: scene(i) } : { kind: 'episode', id: 200 + i, seriesId: 300 + i, seriesName: c[1], season: c[2], episode: c[3], name: c[4], icon: scene(i), plot: '' } }));
