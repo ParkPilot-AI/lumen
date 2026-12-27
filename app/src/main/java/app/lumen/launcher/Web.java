@@ -1,0 +1,89 @@
+package app.lumen.launcher;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.HashMap;
+
+/**
+ * Shared WebView setup for the launcher and the screensaver. Pages are served from assets/web at
+ * https://lumen.local/, app artwork at /banner/&lt;pkg&gt; and /icon/&lt;pkg&gt;; Unsplash photos load from the network.
+ */
+final class Web {
+    static final String HOST = "lumen.local";
+
+    private Web() { }
+
+    static void setup(final Context ctx, final WebView web, final Bridge bridge, String page, final Runnable onReady) {
+        web.setBackgroundColor(Color.BLACK);
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        if (Build.VERSION.SDK_INT >= 26) web.setDefaultFocusHighlightEnabled(false);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);           // settings + caches live in localStorage
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT); // keep Unsplash images in the HTTP cache
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.addJavascriptInterface(bridge, "LumenNative");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (!HOST.equals(u.getHost())) return null; // Unsplash and anything else: normal network load
+                String path = u.getPath() == null ? "/" : u.getPath();
+                try {
+                    if (path.startsWith("/icon/") || path.startsWith("/banner/")) {
+                        byte[] png = bridge.image(u.getLastPathSegment(), path.startsWith("/banner/"));
+                        if (png == null) return notFound();
+                        return new WebResourceResponse("image/png", null, new ByteArrayInputStream(png));
+                    }
+                    if (path.equals("/") || path.isEmpty()) path = "/index.html";
+                    if (path.contains("..")) return notFound();
+                    InputStream in = ctx.getAssets().open("web" + path);
+                    return new WebResourceResponse(mime(path), "utf-8", in);
+                } catch (Exception e) {
+                    return notFound();
+                }
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return !HOST.equals(req.getUrl().getHost()); // never navigate away from the launcher page
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (onReady != null) onReady.run();
+            }
+        });
+        web.loadUrl("https://" + HOST + "/" + page);
+    }
+
+    static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    static String mime(String path) {
+        if (path.endsWith(".html")) return "text/html";
+        if (path.endsWith(".js")) return "application/javascript";
+        if (path.endsWith(".css")) return "text/css";
+        if (path.endsWith(".svg")) return "image/svg+xml";
+        if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".jpg")) return "image/jpeg";
+        if (path.endsWith(".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    }
+}

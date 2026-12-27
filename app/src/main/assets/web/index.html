@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg"><div class="ph" id="phA"></div><div class="ph" id="phB"></div></div>
+  <div class="scrim"></div>
+
+  <div class="view" id="home" style="pointer-events:auto">
+    <div class="dock">
+      <div class="name" id="appname"></div>
+      <div class="track" id="track"></div>
+    </div>
+    <div class="clock"><div class="t" id="time"></div><div class="d" id="date"></div></div>
+    <div class="status" id="status"></div>
+    <div class="credit" id="credit"></div>
+    <div class="hintline" id="hintline"></div>
+  </div>
+
+  <div class="view apps" id="apps">
+    <div class="head"><h1>All apps</h1><span class="sub" id="appcount"></span></div>
+    <div class="gridbox"><div class="grid" id="grid"></div></div>
+    <div class="foot" id="afoot"></div>
+  </div>
+
+  <div class="view gallery" id="gallery">
+    <div class="head"><h1 id="gtitle"></h1><span class="sub" id="gsub"></span></div>
+    <div class="empty" id="gempty"></div>
+    <div class="gridbox"><div class="grid" id="ggrid"></div></div>
+    <div class="foot" id="gfoot"></div>
+  </div>
+
+  <div class="view sheet" id="sheet">
+    <h2>Settings</h2>
+    <div class="list" id="list"></div>
+    <div class="foot" id="sfoot"></div>
+  </div>
+
+  <div class="view menu" id="menu">
+    <h3 id="mtitle"></h3>
+    <div id="mbody"></div>
+    <div class="foot" id="mfoot"></div>
+  </div>
+
+  <div class="saver" id="saver"></div>
+  <div class="launch" id="launch"></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="core.js"></script>
+  <script src="saver.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

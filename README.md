@@ -1,0 +1,78 @@
+# Lumen — a photo-led home screen for NVIDIA SHIELD TV
+
+A calm, simple launcher: a full-screen Unsplash photo, a large live clock, controller batteries, and one row of
+your favourite apps shown as their own official Android TV banners. Includes a matching Unsplash screensaver.
+
+## What's in it
+
+- **Home:** clock and date (top left), controller battery + network + settings (top right), favourites row
+  (bottom). The highlighted app's name fades in above the row.
+- **App tiles:** exactly 16:9, the shape of an Android TV banner (320×180 dp), so each app's official banner is
+  shown whole, never cropped. Banners are read from the installed apps at 640×360. Phone-only apps without a
+  banner show their icon on a wash of the icon's own colour.
+- **All apps:** press ▼ from the favourites row (or Y). Five banners per row.
+- **Favourites:** hold OK (or press X) on any tile → Add / Remove / Move / App info.
+  First run picks GeForce NOW, RetroArch, YouTube, ONYX, Moonlight and Steam Link if installed.
+- **Backgrounds:** Settings › Photo topic (any Unsplash topic), Choose a photo (pick one to keep), Change photo
+  (every hour / every day / off), Next photo now. Photos cross-fade with a slow drift.
+- **Screensaver:** a real SHIELD screensaver — Settings › Device Preferences › Screen saver › **Lumen photos**.
+  Unsplash slideshow (new photo every 25 s) with a large clock that drifts slightly every minute so nothing sits
+  on the same pixels. Settings › Preview screensaver shows it inside Lumen.
+- **Controllers:** Xbox and SHIELD controllers show a battery level in the top bar (from Bluetooth); a
+  message appears at 10 %. Button hints in menus switch to Xbox glyphs when you use an Xbox controller.
+- **Motion:** tiles rise in on start, focus springs, rows and grids glide, panels slide, apps open with a
+  zoom-and-fade, and Lumen fades back in when you return.
+
+## Controls
+
+| | SHIELD remote | Xbox controller |
+|---|---|---|
+| Move | D-pad | D-pad / left stick |
+| Open | OK | A |
+| Back | Back | B |
+| Tile options | Hold OK | X |
+| All apps | ▼ from favourites | Y or View |
+| Settings | ▲ to the gear | Menu |
+| Home | Home | Xbox button (if passed through) |
+
+## Unsplash access key (needed for photos)
+
+1. Sign in at <https://unsplash.com/developers> → **New Application** → accept the API terms.
+2. Copy the **Access Key** (not the Secret key).
+3. Either add it as the GitHub secret `UNSPLASH_ACCESS_KEY` before building (recommended), or type it on the TV
+   in Lumen › Settings › Unsplash access key.
+
+A new Unsplash app is in demo mode: 50 API requests an hour. Lumen asks for at most 30 photos per topic every
+12 hours and keeps them, so normal use is a handful of requests a day. Image loads don't count.
+
+Lumen follows the Unsplash API guidelines: photos load straight from Unsplash, each photo used is reported
+through its download endpoint, and every photo shows "Photo by … on Unsplash".
+
+Without a key, Lumen uses soft gradient backgrounds.
+
+## Build
+
+Push this folder to a GitHub repository and add the `UNSPLASH_ACCESS_KEY` secret (Settings › Secrets and
+variables › Actions). The **Build Lumen APK** workflow publishes
+`https://github.com/<you>/<repo>/releases/download/latest-apk/Lumen.apk`.
+
+Locally: Android Studio, or `UNSPLASH_ACCESS_KEY=… gradle assembleRelease` (JDK 17, Android SDK 35, Gradle 8.11+).
+
+## Install on the SHIELD
+
+1. Install **Downloader** (AFTVnews) from Google Play.
+2. Settings › Device Preferences › Security & restrictions › Unknown sources › allow Downloader.
+3. In Downloader, enter the `Lumen.apk` address above and install.
+4. **Home button:** Lumen › Settings › Home button opens Lumen → turn on **Lumen Home button** in Accessibility.
+   (Or, with ADB: `adb shell pm disable-user --user 0 com.google.android.tvlauncher`; undo with `pm enable`.)
+5. **Screensaver:** Lumen › Settings › Use Lumen as the screensaver → choose **Lumen photos**.
+
+Lumen and Arena are separate apps (`app.lumen.launcher` / `gg.arena.launcher`) and can be installed together;
+point the Home button at the one you want.
+
+## Customising
+
+Everything visual is in `app/src/main/assets/web/` — `style.css`, `app.js` (launcher), `saver.js`
+(screensaver), `core.js` (settings, Unsplash, clock). Open `index.html` in a desktop browser for a live preview
+with sample artwork (arrow keys, Enter, Esc, O for options, A for all apps, S for settings, Z for screensaver;
+`?pad=two`, `?pad=low`, `?pad=none`, `?net=ethernet`).
