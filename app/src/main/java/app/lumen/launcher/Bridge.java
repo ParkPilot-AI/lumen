@@ -31,6 +31,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -193,6 +199,205 @@ public class Bridge {
         } finally {
             in.close();
         }
+    }
+
+    // ------------------------------------------------------------------ web requests (Trakt, ONYX Sync, AI)
+
+    /** The only hosts the page may reach through request(). */
+    static final String ONYX_SYNC_HOST = "oqxkqxakgyyolthreuod.supabase.co";
+    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("api.unsplash.com", "api.trakt.tv", ONYX_SYNC_HOST));
+
+    /**
+     * spec = {host, method, path, headers:{}, body}. Answers window.__lumenDone(id, status, body).
+     * Done here rather than with fetch() so there are no CORS rules to fight and keys stay out of URLs.
+     */
+    @JavascriptInterface
+    public void request(final int id, final String specJson) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int status = 0;
+                String body = "";
+                HttpURLConnection c = null;
+                try {
+                    JSONObject spec = new JSONObject(specJson);
+                    String host = spec.getString("host");
+                    String path = spec.optString("path", "/");
+                    String method = spec.optString("method", "GET").toUpperCase(java.util.Locale.ROOT);
+                    if (!HOSTS.contains(host) || !path.startsWith("/") || path.startsWith("//")) throw new IllegalArgumentException("host");
+                    if (!Arrays.asList("GET", "POST", "DELETE").contains(method)) throw new IllegalArgumentException("method");
+                    c = (HttpURLConnection) new URL("https://" + host + path).openConnection();
+                    c.setRequestMethod(method);
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("User-Agent", "Lumen/" + BuildConfig.VERSION_NAME + " (Android TV)");
+                    JSONObject h = spec.optJSONObject("headers");
+                    if (h != null) {
+                        java.util.Iterator<String> keys = h.keys();
+                        while (keys.hasNext()) { String k = keys.next(); c.setRequestProperty(k, h.getString(k)); }
+                    }
+                    String b = spec.has("body") && !spec.isNull("body") ? spec.getString("body") : null;
+                    if (b != null) {
+                        c.setDoOutput(true);
+                        if (c.getRequestProperty("Content-Type") == null) c.setRequestProperty("Content-Type", "application/json");
+                        try (OutputStream os = c.getOutputStream()) { os.write(b.getBytes(StandardCharsets.UTF_8)); }
+                    }
+                    status = c.getResponseCode();
+                    InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                    if (in != null) body = readAll(in);
+                } catch (Exception e) {
+                    status = 0;
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+                final String js = "window.__lumenDone&&__lumenDone(" + id + "," + status + "," + JSONObject.quote(body) + ")";
+                main.post(new Runnable() {
+                    @Override public void run() { web.evaluateJavascript(js, null); }
+                });
+            }
+        }, "lumen-request").start();
+    }
+
+    /** Trakt app credentials baked in at build time (TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET). */
+    @JavascriptInterface
+    public String trakt() {
+        try {
+            return new JSONObject().put("id", BuildConfig.TRAKT_CLIENT_ID).put("secret", BuildConfig.TRAKT_CLIENT_SECRET).toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    // ------------------------------------------------------------------ artwork cache
+
+    /**
+     * Poster or backdrop from the network, cached on disk: Trakt asks apps not to hotlink its images, and
+     * ONYX's provider posters are often plain http, which a secure page can't load. Served at /img?u=…
+     */
+    byte[] remoteImage(String url) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return null;
+        File dir = new File(act.getCacheDir(), "art");
+        if (!dir.isDirectory() && !dir.mkdirs()) return null;
+        File f = new File(dir, sha1(url));
+        try {
+            if (f.isFile() && f.length() > 0) {
+                f.setLastModified(System.currentTimeMillis());
+                return readFile(f);
+            }
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(15000);
+            c.setInstanceFollowRedirects(true);
+            c.setRequestProperty("User-Agent", "Lumen/" + BuildConfig.VERSION_NAME + " (Android TV)");
+            try {
+                if (c.getResponseCode() != 200) return null;
+                String type = c.getContentType();
+                if (type != null && !type.startsWith("image/")) return null;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        if (out.size() > 4_000_000) return null;
+                    }
+                }
+                byte[] bytes = out.toByteArray();
+                try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(bytes); }
+                trimCache(dir);
+                return bytes;
+            } finally {
+                c.disconnect();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void trimCache(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long total = 0;
+        for (File x : files) total += x.length();
+        if (total < 120L * 1024 * 1024) return;
+        Arrays.sort(files, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+        });
+        for (File x : files) {
+            if (total < 90L * 1024 * 1024) break;
+            total -= x.length();
+            x.delete();
+        }
+    }
+
+    private static byte[] readFile(File f) throws java.io.IOException {
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
+    }
+
+    private static String sha1(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-1").digest(s.getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (byte x : d) b.append(String.format("%02x", x));
+            return b.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(s.hashCode());
+        }
+    }
+
+    // ------------------------------------------------------------------ ONYX
+
+    static final String ONYX = "tv.onyx.app";
+
+    /**
+     * Open ONYX at a film or episode (resumes), a series page, or a search. Needs ONYX with the
+     * tv.onyx.app.action.OPEN intent (ONYX PR #88); an older ONYX just opens. → "ok", "old" or "missing".
+     */
+    @JavascriptInterface
+    public String openOnyx(String itemJson, String query) {
+        Intent i = new Intent("tv.onyx.app.action.OPEN").setPackage(ONYX).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (itemJson != null && !itemJson.isEmpty()) i.putExtra("item", itemJson);
+        if (query != null && !query.isEmpty()) i.putExtra("query", query);
+        if (i.resolveActivity(pm) != null) { start(i); return "ok"; }
+        return "ok".equals(launch(ONYX)) ? "old" : "missing";
+    }
+
+    // ------------------------------------------------------------------ set up from your phone
+
+    private PhoneServer phone;
+
+    /** Starts the phone setup page → {url, pin} or {} without a network. Saves arrive as LumenEvent('phone'). */
+    @JavascriptInterface
+    public String phoneStart() {
+        phoneStop();
+        try {
+            String html = readAsset("web/phone.html");
+            phone = new PhoneServer(html, new PhoneServer.Listener() {
+                @Override public void onSave(JSONObject v) {
+                    final String js = "window.LumenPhone&&LumenPhone(" + v.toString() + ")";
+                    main.post(new Runnable() { @Override public void run() { web.evaluateJavascript(js, null); } });
+                }
+            });
+            String url = phone.start();
+            if (url == null) return "{}";
+            return new JSONObject().put("url", url).put("pin", phone.pin).toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    @JavascriptInterface
+    public void phoneStop() {
+        if (phone != null) { phone.stop(); phone = null; }
+    }
+
+    private String readAsset(String path) throws java.io.IOException {
+        try (InputStream in = act.getAssets().open(path)) { return readAll(in); }
     }
 
     // ------------------------------------------------------------------ on-screen keyboard (key entry)
@@ -388,5 +593,6 @@ public class Bridge {
 
     void close() {
         if (ble != null) ble.close();
+        phoneStop();
     }
 }

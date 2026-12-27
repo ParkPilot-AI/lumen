@@ -8,6 +8,12 @@ plugins {
 val unsplashKey: String = (System.getenv("UNSPLASH_ACCESS_KEY") ?: (findProperty("unsplashKey") as String?) ?: "")
     .replace("\\", "").replace("\"", "")
 
+// Trakt app (trakt.tv/oauth/applications): TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET. Optional.
+fun secret(env: String, prop: String): String =
+    (System.getenv(env) ?: (findProperty(prop) as String?) ?: "").replace("\\", "").replace("\"", "")
+val traktId = secret("TRAKT_CLIENT_ID", "traktClientId")
+val traktSecret = secret("TRAKT_CLIENT_SECRET", "traktClientSecret")
+
 val ks = System.getenv("LUMEN_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
@@ -21,6 +27,8 @@ android {
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0)
         versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         buildConfigField("String", "UNSPLASH_ACCESS_KEY", "\"$unsplashKey\"")
+        buildConfigField("String", "TRAKT_CLIENT_ID", "\"$traktId\"")
+        buildConfigField("String", "TRAKT_CLIENT_SECRET", "\"$traktSecret\"")
     }
 
     buildFeatures {

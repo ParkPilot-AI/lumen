@@ -61,13 +61,42 @@ body.v-apps .status, body.v-gallery .status { opacity: 0; }
 .iconbtn svg { width: 1.1rem; height: 1.1rem; }
 .iconbtn.focus { background: #fff; color: #111; transform: scale(1.14); }
 
-/* ---------- dock (favourites) ---------- */
-.dock { position: absolute; left: 0; right: 0; bottom: 3.6rem; transition: transform .6s var(--ease), opacity .45s var(--ease); }
-body.v-apps .dock, body.v-gallery .dock { transform: translateY(-4rem); opacity: 0; }
-.dock .name { margin: 0 3.6rem 1rem; height: 1.6rem; font-size: 1.2rem; font-weight: 500; text-shadow: 0 .1rem .8rem rgba(0,0,0,.5);
-  transition: opacity .2s var(--ease), transform .3s var(--ease); }
-.dock .name.swap { opacity: 0; transform: translateY(.4rem); transition: none; }
+/* ---------- home rows ---------- */
+.rowsview { position: absolute; left: 0; right: 0; top: 6rem; bottom: 2.6rem; overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 1.6rem, #000 calc(100% - 2.4rem), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 1.6rem, #000 calc(100% - 2.4rem), transparent); transition: transform .6s var(--ease), opacity .45s var(--ease); }
+body.v-apps .rowsview, body.v-gallery .rowsview, body.v-picks .rowsview, body.v-setup .rowsview, body.v-traktv .rowsview { transform: translateY(-3rem); opacity: 0; }
+.rows { position: absolute; left: 0; right: 0; top: 0; transition: transform .5s var(--ease); }
+.row { padding: .9rem 0 .5rem; }
+.rhead { display: flex; align-items: baseline; gap: 1rem; margin: 0 3.6rem .8rem; height: 1.5rem; white-space: nowrap; overflow: hidden; }
+.rl { font-size: .8rem; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-shadow: 0 .1rem .6rem rgba(0,0,0,.5); }
+.ri { font-size: 1.05rem; font-weight: 500; text-shadow: 0 .1rem .8rem rgba(0,0,0,.55); overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateX(-.4rem); transition: opacity .25s var(--ease), transform .35s var(--ease); }
+.row.cur .ri { opacity: 1; transform: none; }
+.row.cur .rl { color: var(--ink); }
 .track { display: flex; gap: 1.2rem; padding: 0 3.6rem; transition: transform .42s var(--ease); }
+body.scrolled .clock, body.scrolled .askbtn { opacity: .0; transform: translateY(-1rem); }
+.askbtn { position: absolute; left: 3.6rem; top: 12.2rem; display: inline-flex; align-items: center; gap: .55rem; height: 2.4rem; padding: 0 1.1rem 0 .9rem;
+  border-radius: 1.2rem; background: var(--glass); border: .06rem solid var(--line); font-size: .85rem; color: var(--ink);
+  transition: transform .26s var(--ease), background .26s, color .26s, opacity .5s var(--ease); }
+.askbtn svg { width: 1.05rem; height: 1.05rem; }
+.askbtn.focus { background: #fff; color: #111; transform: scale(1.06); }
+body.v-apps .askbtn, body.v-gallery .askbtn, body.v-picks .askbtn, body.v-setup .askbtn, body.v-traktv .askbtn { opacity: 0; }
+
+/* media cards (ONYX / Trakt): stills fill, posters sit whole over a blurred copy */
+.tile.media { background: #16171b; }
+.tile.media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tile.media img.bg { display: none; }
+.tile.media.portrait img.bg { display: block; filter: blur(1.2rem) brightness(.55); transform: scale(1.2); }
+.tile.media.portrait img.fg { object-fit: contain; }
+.tile.media::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.82)); }
+.tile.media.noart { background: linear-gradient(150deg, #2a2d36, #15161a); }
+.mcap { position: absolute; left: .8rem; right: .8rem; bottom: .7rem; z-index: 1; }
+.mt { font-size: .82rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms { font-size: .62rem; color: var(--muted); margin-top: .1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.media.noart .mcap { top: 50%; bottom: auto; transform: translateY(-50%); text-align: center; }
+.tile.media.noart .mt { font-size: 1rem; white-space: normal; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: .22rem; background: rgba(255,255,255,.22); z-index: 2; }
+.bar b { display: block; height: 100%; background: #fff; }
 
 /* App tiles: Android TV banners are 16:9 (320x180 dp), so tiles are exactly 16:9 and show the banner whole. */
 .tile { position: relative; flex: none; width: 16.8rem; aspect-ratio: 16 / 9; border-radius: .55rem; overflow: hidden;
@@ -165,3 +194,49 @@ body.v-menu .menu { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .saver .by { position: absolute; right: 4.4rem; bottom: 4rem; font-size: .7rem; color: var(--dim); text-align: right; transition: opacity 1s; }
 @media (prefers-reduced-motion: reduce) { .ph.on { animation: none; } }
 body.v-apps .apps, body.v-gallery .gallery, body.v-sheet .sheet, body.v-menu .menu { pointer-events: auto; }
+
+/* ---------- What shall we watch? / setup panels ---------- */
+.picks, .setup { background: rgba(6, 7, 9, .82); opacity: 0; transition: opacity .45s var(--ease); }
+body.v-picks .picks, body.v-setup #setup, body.v-traktv #traktv { opacity: 1; pointer-events: auto; }
+.pbox { position: absolute; left: 50%; top: 50%; width: 72rem; transform: translate(-50%, -46%); transition: transform .5s var(--ease); }
+body.v-picks .picks .pbox, body.v-setup #setup .pbox, body.v-traktv #traktv .pbox { transform: translate(-50%, -50%); }
+.pbox h2 { font-size: 2rem; font-weight: 300; margin: 0 0 1.6rem; }
+.pbox .sec { margin: 1.4rem 0 .7rem; }
+.pstep { display: none; }
+.picks[data-step="1"] .s1, .picks[data-step="2"] .s2, .picks[data-step="3"] .s3 { display: block; animation: rise .5s var(--ease) both; }
+.chips { display: flex; flex-wrap: wrap; gap: .8rem; }
+.chip, .pgo { display: inline-flex; align-items: center; height: 2.6rem; padding: 0 1.3rem; border-radius: 1.3rem; font-size: .92rem;
+  background: rgba(255,255,255,.08); border: .06rem solid var(--line); transition: background .22s, color .22s, transform .24s var(--ease); }
+.chip.on { background: rgba(255,255,255,.24); border-color: rgba(255,255,255,.5); }
+.chip.focus, .pgo.focus { background: #fff; color: #111; transform: scale(1.06); }
+.pgo { margin-top: 2rem; height: 3rem; padding: 0 2rem; font-size: 1rem; font-weight: 500; background: rgba(255,255,255,.16); }
+.thinking { display: flex; gap: .7rem; margin: 3rem 0 1.2rem; }
+.thinking i { width: .9rem; height: .9rem; border-radius: 50%; background: #fff; opacity: .3; animation: blink 1.2s ease-in-out infinite; }
+.thinking i:nth-child(2) { animation-delay: .2s; } .thinking i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 50% { opacity: 1; transform: translateY(-.3rem); } }
+.pnote { font-size: 1rem; color: var(--muted); }
+.presults { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.6rem; margin-bottom: 2rem; }
+.pcard { border-radius: .7rem; padding: .7rem; transition: background .24s, transform .26s var(--ease); }
+.pcard.focus { background: rgba(255,255,255,.1); transform: scale(1.04); box-shadow: 0 0 0 .16rem #fff; }
+.part { position: relative; aspect-ratio: 16 / 9; border-radius: .5rem; overflow: hidden; background: #1b1c20; margin-bottom: .9rem; }
+.part img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.part img.bg { display: none; }
+.part.portrait img.bg { display: block; filter: blur(1.2rem) brightness(.55); transform: scale(1.2); }
+.part.portrait img.fg { object-fit: contain; }
+.part.noart { background: linear-gradient(150deg, #2a2d36, #15161a); }
+.pt { font-size: 1.15rem; font-weight: 500; }
+.ps { font-size: .75rem; color: var(--muted); margin-top: .2rem; }
+.pw { font-size: .9rem; color: var(--ink); opacity: .85; margin-top: .6rem; line-height: 1.45; }
+.perr { font-size: 1.05rem; color: var(--muted); line-height: 1.6; margin: 1rem 0 2rem; max-width: 52rem; }
+.srow { display: flex; gap: 3rem; align-items: center; margin-bottom: 2rem; }
+.qr { flex: none; width: 15rem; height: 15rem; padding: .8rem; border-radius: .8rem; background: #fff; }
+.qr:empty { display: none; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.stext { font-size: 1.05rem; line-height: 1.7; color: var(--ink); }
+.stext ol { margin: 0 0 1.2rem 1.2rem; }
+.stext b { font-weight: 600; }
+.stext .pin, .tcode { font-size: 1.6rem; letter-spacing: .2em; font-weight: 600; }
+.tcode { font-size: 3.2rem; letter-spacing: .25em; margin: .6rem 0 1rem; }
+.sstat { font-size: .95rem; color: var(--muted); }
+.sstat.ok { color: var(--ok); }
+.picks .foot, .setup .foot { left: 3.6rem; }

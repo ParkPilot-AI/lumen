@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up Lumen</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e0f12; color: #f2f2f2; font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
+  main { max-width: 32rem; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 26px; font-weight: 500; margin: 0 0 4px; }
+  p { color: #a7abb3; margin: 0 0 20px; }
+  fieldset { border: 1px solid #2a2d33; border-radius: 14px; padding: 16px; margin: 0 0 18px; }
+  legend { padding: 0 6px; color: #cfd3da; font-weight: 600; }
+  label { display: block; font-size: 14px; color: #cfd3da; margin: 12px 0 6px; }
+  label:first-of-type { margin-top: 2px; }
+  input { width: 100%; height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid #343840; background: #17191d; color: #fff; font: inherit; }
+  input:focus { outline: 2px solid #fff; outline-offset: 1px; }
+  .hint { font-size: 13px; color: #8c919a; margin-top: 6px; }
+  #pin { font-size: 24px; letter-spacing: .4em; text-align: center; }
+  button { width: 100%; height: 52px; border: 0; border-radius: 12px; background: #fff; color: #111; font: 600 17px system-ui, sans-serif; }
+  #msg { margin-top: 14px; min-height: 24px; text-align: center; }
+  .ok { color: #7ee08a; } .bad { color: #ff8a8a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up Lumen</h1>
+  <p>Fill in what you need. Anything left blank stays as it is on the TV.</p>
+  <form id="f" autocomplete="off">
+    <fieldset>
+      <legend>Code on the TV</legend>
+      <label for="pin">4-digit code</label>
+      <input id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+    </fieldset>
+    <fieldset>
+      <legend>ONYX — Continue watching</legend>
+      <label for="code">Sync code</label>
+      <input id="code" name="code" spellcheck="false" autocapitalize="characters" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX">
+      <div class="hint">ONYX › Settings › System › Sync across devices.</div>
+      <label for="user">Provider username</label>
+      <input id="user" name="user" spellcheck="false" autocapitalize="off">
+      <div class="hint">The username of the playlist you watch in ONYX (shown as “Syncing as”).</div>
+      <label for="profile">Household profile</label>
+      <input id="profile" name="profile" spellcheck="false" placeholder="main">
+      <div class="hint">The ONYX profile name, or leave as main.</div>
+    </fieldset>
+    <fieldset>
+      <legend>Unsplash — background photos</legend>
+      <label for="unsplash">Access key</label>
+      <input id="unsplash" name="unsplash" spellcheck="false" autocapitalize="off">
+      <div class="hint">From unsplash.com/developers (the Access Key, not the Secret).</div>
+    </fieldset>
+    <button type="submit">Send to the TV</button>
+    <div id="msg" role="status"></div>
+  </form>
+</main>
+<script>
+  document.getElementById('f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    const v = Object.fromEntries(new FormData(e.target).entries());
+    for (const k of Object.keys(v)) { v[k] = v[k].trim(); if (!v[k] && k !== 'pin') delete v[k]; }
+    msg.className = ''; msg.textContent = 'Sending…';
+    try {
+      const r = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) });
+      if (r.status === 403) { msg.className = 'bad'; msg.textContent = 'That code doesn’t match the one on the TV.'; return; }
+      if (!r.ok) throw new Error();
+      msg.className = 'ok'; msg.textContent = 'Sent. Check the TV.';
+    } catch (err) {
+      msg.className = 'bad'; msg.textContent = 'Couldn’t reach the TV. Is Lumen’s setup screen still open?';
+    }
+  });
+</script>
+</body>
+</html>

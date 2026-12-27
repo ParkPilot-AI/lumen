@@ -11,11 +11,9 @@
   <div class="scrim"></div>
 
   <div class="view" id="home" style="pointer-events:auto">
-    <div class="dock">
-      <div class="name" id="appname"></div>
-      <div class="track" id="track"></div>
-    </div>
+    <div class="rowsview" id="rowsview"><div class="rows" id="rows"></div></div>
     <div class="clock"><div class="t" id="time"></div><div class="d" id="date"></div></div>
+    <div class="askbtn" id="ask" data-f="ask"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>What shall we watch?</div>
     <div class="status" id="status"></div>
     <div class="credit" id="credit"></div>
     <div class="hintline" id="hintline"></div>
@@ -46,11 +44,65 @@
     <div class="foot" id="mfoot"></div>
   </div>
 
+  <div class="view picks" id="picks" data-step="1">
+    <div class="pbox">
+      <h2>What shall we watch?</h2>
+      <div class="pstep s1">
+        <div class="sec">Mood</div><div class="chips" id="moods"></div>
+        <div class="sec">Time</div><div class="chips" id="lengths"></div>
+        <div class="pgo" id="pgo" data-f="pgo">Find something</div>
+      </div>
+      <div class="pstep s2"><div class="thinking"><i></i><i></i><i></i></div><div class="pnote">Looking through what you’re watching…</div></div>
+      <div class="pstep s3">
+        <div class="presults" id="presults"></div>
+        <div class="chips"><div class="chip" data-f="p.again">Pick again</div><div class="chip" data-f="p.mood">Change mood</div></div>
+      </div>
+    </div>
+    <div class="foot" id="pfoot"></div>
+  </div>
+
+  <div class="view setup" id="setup">
+    <div class="pbox">
+      <h2>Set up from your phone</h2>
+      <div class="srow">
+        <div class="qr" id="sqr"></div>
+        <div class="stext">
+          <ol>
+            <li>Scan the code, or open <b id="surl"></b> on a phone on the same network.</li>
+            <li>Enter <b class="pin" id="spin"></b> and fill in what you need: ONYX sync code, username and profile, Unsplash key.</li>
+            <li>Choose <i>Send to the TV</i>.</li>
+          </ol>
+          <div class="sstat" id="sstat"></div>
+        </div>
+      </div>
+      <div class="chips"><div class="chip" data-f="s.done">Done</div></div>
+    </div>
+    <div class="foot" id="ufoot"></div>
+  </div>
+
+  <div class="view setup" id="traktv">
+    <div class="pbox">
+      <h2>Sign in to Trakt</h2>
+      <div class="srow">
+        <div class="qr" id="tqr"></div>
+        <div class="stext">
+          <p>On your phone, go to <b id="turl">trakt.tv/activate</b> and enter:</p>
+          <div class="tcode" id="tcode"></div>
+          <div class="sstat" id="tstat"></div>
+        </div>
+      </div>
+      <div class="chips"><div class="chip" data-f="t.cancel">Cancel</div></div>
+    </div>
+    <div class="foot" id="tfoot"></div>
+  </div>
+
   <div class="saver" id="saver"></div>
   <div class="launch" id="launch"></div>
   <div class="toast" id="toast"></div>
 
+  <script src="qrcode.js"></script>
   <script src="core.js"></script>
+  <script src="media.js"></script>
   <script src="saver.js"></script>
   <script src="app.js"></script>
 </body>

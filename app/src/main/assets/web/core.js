@@ -30,8 +30,11 @@
   const pending = {};
   window.__lumenDone = function (id, status, body) {
     const p = pending[id]; if (!p) return; delete pending[id];
-    if (status >= 200 && status < 300) { try { p.res(JSON.parse(body)); } catch (e) { p.rej(e); } }
-    else p.rej(new Error(status === 401 ? 'key' : status === 403 ? 'limit' : 'net'));
+    p(status, body);
+  };
+  const settle = (res, rej) => (status, body) => {
+    if (status >= 200 && status < 300) { try { res(JSON.parse(body)); } catch (e) { rej(e); } }
+    else rej(new Error(status === 401 ? 'key' : status === 403 ? 'limit' : 'net'));
   };
   function key() { return store.get('key', '') || (N && N.unsplashKey ? N.unsplashKey() : ''); }
   function hasKey() { return !isNative || !!key(); }
@@ -39,7 +42,7 @@
     if (!isNative) return Mock.api(path);
     if (!key()) return Promise.reject(new Error('key'));
     return new Promise((res, rej) => {
-      const id = ++seq; pending[id] = { res, rej };
+      const id = ++seq; pending[id] = settle(res, rej);
       N.api(id, path, key());
       setTimeout(() => { if (pending[id]) { delete pending[id]; rej(new Error('net')); } }, 20000);
     });
@@ -98,6 +101,25 @@
       return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(url); i.onerror = rej; i.src = url; });
     },
   };
+
+  // ------------------------------------------------------------ other web services (Trakt, ONYX Sync, AI)
+  // spec = {host, method, path, headers, body}; Java only lets through its allow-listed hosts.
+  // → {status, data} (data parsed as JSON when it can be).
+  function request(spec) {
+    if (!isNative) return window.LumenMock ? window.LumenMock.request(spec) : Promise.resolve({ status: 0, data: null });
+    return new Promise(res => {
+      const id = ++seq;
+      pending[id] = (status, body) => { let data = null; try { data = body ? JSON.parse(body) : null; } catch (e) { data = body; } res({ status, data }); };
+      N.request(id, JSON.stringify(Object.assign({ method: 'GET', headers: {} }, spec, { body: spec.body == null ? null : (typeof spec.body === 'string' ? spec.body : JSON.stringify(spec.body)) })));
+      setTimeout(() => { if (pending[id]) { delete pending[id]; res({ status: 0, data: null }); } }, 35000);
+    });
+  }
+  // Network artwork goes through Lumen's own cache (Java), never hotlinked.
+  const art = url => !url ? '' : (isNative ? 'https://lumen.local/img?u=' + encodeURIComponent(url) : url);
+  async function sha256hex(text) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+  }
 
   // Offline / no-key backgrounds: soft gradients, so the screen is never blank.
   const FALLBACK = [
@@ -163,5 +185,5 @@
     model = function (p) { const o = m(p); if (p.mock) { o.full = o.thumb = p.urls.raw.slice(0, -1); } return o; };
   }
 
-  window.Lumen = { N, isNative, store, pref, DEFAULTS, clock, unsplash, FALLBACK };
+  window.Lumen = { N, isNative, store, pref, DEFAULTS, clock, unsplash, FALLBACK, request, art, sha256hex };
 })();

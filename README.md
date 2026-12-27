@@ -24,6 +24,31 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 - **Motion:** tiles rise in on start, focus springs, rows and grids glide, panels slide, apps open with a
   zoom-and-fade, and Lumen fades back in when you return.
 
+## What's next: ONYX, Trakt and "What shall we watch?"
+
+- **Continue watching** (from ONYX): what you're part-way through in ONYX on any of your devices, read from
+  ONYX's sync (the same household sync code and profile). Choosing one opens ONYX and resumes it (needs ONYX with
+  the `tv.onyx.app.action.OPEN` intent, ONYX PR #88; an older ONYX just opens).
+- **Up next** and **New tonight** (from Trakt): the next episode of the shows you've been watching, and your shows
+  airing today. They open as a search in ONYX.
+- **What shall we watch?** (button under the clock): pick a mood and how long you have; Claude chooses three things
+  from your Continue watching, ONYX favourites and Trakt, with a line on why. Runs in the `lumen-picks` Supabase
+  function on the ONYX Sync project (`supabase/functions/lumen-picks`), so no AI key is in the app.
+- **Set up from your phone:** Settings › Set up from your phone shows a QR code; the page on your phone takes the ONYX
+  sync code, provider username, profile and the Unsplash key. It only works while that screen is open and needs the
+  4-digit code shown on the TV.
+- **Trakt sign-in:** Settings › Trakt shows a code to enter at trakt.tv/activate.
+
+### One-time setup for these
+
+| What | Where |
+|---|---|
+| Trakt app | trakt.tv/oauth/applications → New application, redirect URI `urn:ietf:wg:oauth:2.0:oob`. Add its Client ID and Secret as GitHub secrets `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`, then rebuild. |
+| Claude for picks | Supabase → project ONYX Sync → Edge Functions → Secrets: add `ANTHROPIC_API_KEY`. Optional: `LUMEN_AI_MODEL` (default `claude-haiku-5-5`), `LUMEN_AI_DAILY_LIMIT` (default 60 a household a day). |
+| ONYX | Merge ONYX PR #88 and update ONYX on the TV, so Lumen can open titles directly. |
+
+Images from Trakt and from your provider are downloaded and cached by Lumen (Trakt asks apps not to hotlink).
+
 ## Controls
 
 | | SHIELD remote | Xbox controller |
@@ -32,7 +57,7 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 | Open | OK | A |
 | Back | Back | B |
 | Tile options | Hold OK | X |
-| All apps | ▼ from favourites | Y or View |
+| All apps | ▼ from the last row, or the grid tile | Y or View |
 | Settings | ▲ to the gear | Menu |
 | Home | Home | Xbox button (if passed through) |
 

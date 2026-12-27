@@ -49,6 +49,11 @@ final class Web {
                         if (png == null) return notFound();
                         return new WebResourceResponse("image/png", null, new ByteArrayInputStream(png));
                     }
+                    if (path.equals("/img")) {
+                        byte[] img = bridge.remoteImage(u.getQueryParameter("u"));
+                        if (img == null) return notFound();
+                        return new WebResourceResponse(sniff(img), null, new ByteArrayInputStream(img));
+                    }
                     if (path.equals("/") || path.isEmpty()) path = "/index.html";
                     if (path.contains("..")) return notFound();
                     InputStream in = ctx.getAssets().open("web" + path);
@@ -74,6 +79,15 @@ final class Web {
     static WebResourceResponse notFound() {
         return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
                 new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    /** Image type from its first bytes (cached files carry no headers). */
+    static String sniff(byte[] b) {
+        if (b.length > 3 && (b[0] & 0xff) == 0x89 && b[1] == 'P') return "image/png";
+        if (b.length > 2 && (b[0] & 0xff) == 0xff && (b[1] & 0xff) == 0xd8) return "image/jpeg";
+        if (b.length > 11 && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return "image/webp";
+        if (b.length > 3 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return "image/gif";
+        return "image/jpeg";
     }
 
     static String mime(String path) {

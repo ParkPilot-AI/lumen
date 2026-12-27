@@ -5,6 +5,8 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const N = L.N || mockNative();
+  window.LumenAppNative = N;
+  const M = () => window.LumenMedia;
   const SELF = 'app.lumen.launcher';
 
   // Apps offered as first favourites when installed, in this order.
@@ -49,6 +51,7 @@
     wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>',
     eth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M8 20v-4M12 20v-4M16 20v-4M9 9V5h6v4"/></svg>',
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M8.5 16a5 5 0 017 0M2 9a15 15 0 015.5-3.5M14 10a10 10 0 015 2.5"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
     pad: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 6h9c2.6 0 4.3 2 4.9 4.8l1 5.1c.4 2-1 3.6-2.7 3.6-1.1 0-1.9-.6-2.5-1.6L16 16H8l-1.2 1.9c-.6 1-1.4 1.6-2.5 1.6-1.7 0-3.1-1.6-2.7-3.6l1-5.1C3.2 8 4.9 6 7.5 6zm-.5 3v1.5H5.5V12H7v1.5h1.5V12H10v-1.5H8.5V9H7zm9.5 0a1 1 0 100 2 1 1 0 000-2zm-2 2a1 1 0 100 2 1 1 0 000-2zm4 0a1 1 0 100 2 1 1 0 000-2zm-2 2a1 1 0 100 2 1 1 0 000-2z"/></svg>',
   };
 
@@ -65,6 +68,8 @@
     return '<div class="tile ico' + (extra || '') + '" data-f="' + id + '"><img alt="' + esc(app.label) + '" src="' + img(app.pkg, 'icon') + '" onload="LumenUI.tint(this)"><span class="lab">' + esc(app.label) + '</span></div>';
   }
   window.LumenUI = {
+    // Portrait posters sit whole over a blurred copy; landscape stills fill the card.
+    orient(el) { if (el.naturalHeight > el.naturalWidth * 1.05) el.parentElement.classList.add('portrait'); },
     toIcon(el) {
       const t = el.parentElement, pkg = decodeURIComponent(el.src.split('/').pop());
       const app = S.byPkg[pkg] || { pkg, label: el.alt };
@@ -93,15 +98,81 @@
   const acts = {};   // data-f id -> { select, hold, name }
   function act(id, o) { acts[id] = o; return id; }
 
+  // Home rows: Continue watching (ONYX), Apps, Up next and New tonight (Trakt). Empty rows are left out.
+  const ROWS = { cw: [], upnext: [], tonight: [] };
+  function mediaCard(x, open) {
+    const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open) });
+    const u = L.art(x.art);
+    return '<div class="tile media' + (u ? '' : ' noart') + '" data-f="' + esc(id) + '">' +
+      (u ? '<img class="bg" alt="" src="' + esc(u) + '"><img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '') +
+      '<div class="mcap"><div class="mt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ms">' + esc(x.sub) + '</div>' : '') + '</div>' +
+      (x.pct ? '<i class="bar"><b style="width:' + x.pct + '%"></b></i>' : '') + '</div>';
+  }
+  const rowHtml = (key, label, inner) => '<section class="row" data-row="' + key + '"><div class="rhead"><span class="rl">' + label +
+    '</span><span class="ri"></span></div><div class="track" id="' + (key === 'apps' ? 'track' : 'track-' + key) + '">' + inner + '</div></section>';
+
   function renderDock() {
-    let h = '';
-    S.favs.forEach((pkg, i) => {
+    const c0 = cur(), keep = c0 && $('rows').contains(c0) ? c0.getAttribute('data-f') : null;
+    let apps = '';
+    S.favs.forEach(pkg => {
       const a = S.byPkg[pkg];
-      h += tileHtml(a, act('fav:' + pkg, { name: a.label, select: () => launch(pkg), hold: () => favMenu(pkg) }), S.moving === pkg ? ' moving' : '');
+      apps += tileHtml(a, act('fav:' + pkg, { name: a.label, select: () => launch(pkg), hold: () => favMenu(pkg) }), S.moving === pkg ? ' moving' : '');
     });
-    h += '<div class="tile add" data-f="' + act('dock:add', { name: 'All apps', select: () => openApps() }) + '">' + I.grid + '</div>';
-    $('track').innerHTML = h;
-    bindMouse($('track'));
+    apps += '<div class="tile add" data-f="' + act('dock:add', { name: 'All apps', select: () => openApps() }) + '">' + I.grid + '</div>';
+    const m = M();
+    let h = '';
+    if (ROWS.cw.length) h += rowHtml('cw', 'Continue watching', ROWS.cw.map(x => mediaCard(x, () => m.onyx.open(x))).join(''));
+    h += rowHtml('apps', 'Apps', apps);
+    if (ROWS.upnext.length) h += rowHtml('upnext', 'Up next', ROWS.upnext.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
+    if (ROWS.tonight.length) h += rowHtml('tonight', 'New tonight', ROWS.tonight.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
+    $('rows').innerHTML = h;
+    bindMouse($('rows'));
+    const el = keep && $('rows').querySelector('[data-f="' + cssEsc(keep) + '"]');
+    if (el && S.view === 'home') setFocus(el); else layoutRows(cur());
+  }
+
+  // Rows start below the clock (bottom-aligned when they all fit). Going down a row that would fall off
+  // the screen slides the rows up over the clock's space; the clock fades out until you come back up.
+  function layoutRows(el) {
+    const view = $('rowsview'), rows = $('rows');
+    const rem = window.innerWidth / 96, V = view.clientHeight, H = rows.scrollHeight;
+    const base = Math.max(Math.round(13 * rem), V - H);
+    let y = base;
+    const row = el && el.closest && el.closest('.row');
+    if (row) {
+      const bottom = row.offsetTop + row.offsetHeight;
+      if (y + bottom > V) y = V - bottom;
+      if (y + row.offsetTop < 0) y = -row.offsetTop;
+    }
+    rows.style.transform = 'translateY(' + y + 'px)';
+    document.body.classList.toggle('scrolled', y < base - 1);
+  }
+
+  // Films, episodes and shows open in ONYX (Trakt titles as an ONYX search).
+  function openMedia(x, open) {
+    const t = cur(); if (t) { t.style.transition = 'transform .3s var(--ease)'; t.style.transform = 'scale(1.18)'; }
+    $('launch').classList.add('on');
+    setTimeout(() => {
+      const r = open();
+      if (r === 'missing') toast('ONYX isn’t installed on this TV');
+      else if (r === 'old') toast('Update ONYX so Lumen can open this directly');
+      setTimeout(() => { $('launch').classList.remove('on'); if (t) { t.style.transform = ''; t.style.transition = ''; } }, L.isNative ? 1200 : 600);
+    }, 260);
+  }
+
+  async function refreshMedia(force) {
+    const m = M(); if (!m) return;
+    ROWS.cw = m.onyx.ready() ? m.onyx.continueWatching() : [];
+    if (!(m.trakt.available() && m.trakt.signedIn())) { ROWS.upnext = []; ROWS.tonight = []; }
+    renderDock();
+    if (m.onyx.ready()) {
+      try { if (await m.onyx.pull()) { ROWS.cw = m.onyx.continueWatching(); renderDock(); } } catch (e) { /* offline: keep what we have */ }
+    }
+    if (m.trakt.available() && m.trakt.signedIn()) {
+      if (force) ['cache.upnext', 'cache.watchlist'].forEach(k => store.set(k, null));
+      try { await m.trakt.ensureFresh(); ROWS.upnext = await m.trakt.upNext(); renderDock(); } catch (e) { /* keep */ }
+      try { ROWS.tonight = await m.trakt.tonight(); renderDock(); } catch (e) { /* keep */ }
+    }
   }
 
   function renderStatus() {
@@ -189,6 +260,8 @@
   function push(v) { S.stack.push({ view: S.view, focus: cur() && cur().getAttribute('data-f') }); setView(v); }
   function pop() {
     const prev = S.stack.pop(); if (!prev) return false;
+    if (S.view === 'setup') N.phoneStop();
+    if (S.view === 'traktv') S.tpoll = null;
     setView(prev.view);
     const el = prev.focus && layer().querySelector('[data-f="' + cssEsc(prev.focus) + '"]');
     setFocus(el || first());
@@ -196,9 +269,10 @@
   }
   const cssEsc = s => (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
   function layer() {
-    return { home: $('home'), apps: $('apps'), sheet: $('sheet'), gallery: $('gallery'), menu: $('menu') }[S.view];
+    return { home: $('home'), apps: $('apps'), sheet: $('sheet'), gallery: $('gallery'), menu: $('menu'), picks: $('picks'), setup: $('setup'), traktv: $('traktv') }[S.view];
   }
-  const first = () => layer().querySelector('[data-f]');
+  const visible = el => el.offsetParent !== null || el.getClientRects().length > 0;
+  const first = () => Array.from(layer().querySelectorAll('[data-f]')).find(visible) || null;
 
   function openApps() { renderApps(); push('apps'); $('grid').style.transform = ''; setFocus(first()); }
 
@@ -208,6 +282,10 @@
     const rot = { hour: 'Every hour', day: 'Every day', never: 'Off' }[L.pref('rotate')] || 'Every hour';
     const homeTxt = S.home === 'off' ? 'Set up' : 'On';
     const items = [
+      ['sec', 'Watching'],
+      ['w.onyx', 'ONYX Continue watching', M().onyx.ready() ? 'On · ' + (M().onyx.config().profile || 'main') : 'Set up', () => openSetup()],
+      ['w.trakt', 'Trakt', M().trakt.signedIn() ? (M().trakt.user() || 'Signed in') : 'Sign in', () => M().trakt.signedIn() ? traktMenu() : openTrakt()],
+      ['w.phone', 'Set up from your phone', 'Sync code, keys', () => openSetup()],
       ['sec', 'Background'],
       ['bg.topic', 'Photo topic', L.pref('topicTitle'), () => openTopics('topic')],
       ['bg.pick', 'Choose a photo', '', () => openPhotos()],
@@ -310,6 +388,130 @@
   const dockTile = pkg => $('track').querySelector('[data-f="fav:' + cssEsc(pkg) + '"]');
   function closeAll() { while (S.stack.length) pop(); }
 
+  // ================================================================ What shall we watch?
+  const MOODS = ['Something light', 'Gripping', 'Make me laugh', 'Feel-good', 'Thought-provoking', 'Surprise me'];
+  const LENGTHS = ['Under 30 minutes', 'About an hour', 'A whole film', 'Any length'];
+  S.mood = MOODS.length - 1; S.len = LENGTHS.length - 1;
+
+  function openPicks() { push('picks'); pickStep(1); }
+  function pickStep(n, html) {
+    $('picks').dataset.step = n;
+    if (n === 1) {
+      const chip = (kind, i, label, on) => '<div class="chip' + (on ? ' on' : '') + '" data-f="' + act(kind + i, { select: () => {
+        if (kind === 'mood') S.mood = i; else S.len = i;
+        pickStep(1); setFocus($('picks').querySelector('[data-f="' + kind + i + '"]'));
+      } }) + '">' + esc(label) + '</div>';
+      $('moods').innerHTML = MOODS.map((m, i) => chip('mood', i, m, i === S.mood)).join('');
+      $('lengths').innerHTML = LENGTHS.map((m, i) => chip('len', i, m, i === S.len)).join('');
+      act('pgo', { select: () => runPicks() });
+      bindMouse($('picks'));
+      if (!$('picks').contains(cur())) setFocus($('picks').querySelector('[data-f="mood' + S.mood + '"]'));
+    } else if (n === 3) {
+      $('presults').innerHTML = html;
+      act('p.again', { select: () => runPicks() });
+      act('p.mood', { select: () => { pickStep(1); setFocus($('pgo')); } });
+      bindMouse($('picks'));
+      setFocus(first());
+    }
+  }
+  async function runPicks() {
+    pickStep(2);
+    const m = M();
+    let watch = [];
+    if (m.trakt.signedIn()) { try { watch = await m.trakt.watchlist(); } catch (e) { /* skip */ } }
+    try {
+      const list = await m.picks.ask(MOODS[S.mood], LENGTHS[S.len], [ROWS.cw, m.onyx.favourites(), ROWS.upnext, ROWS.tonight, watch]);
+      if (S.view !== 'picks') return;
+      if (!list.length) throw new Error('empty');
+      pickStep(3, list.map(x => {
+        const fromOnyx = /^(cw|fav):/.test(x.id);
+        const id = act('pick:' + x.id, { select: () => openMedia(x, () => (fromOnyx ? m.onyx.open(x) : m.trakt.open(x))) });
+        const u = L.art(x.art);
+        return '<div class="pcard" data-f="' + esc(id) + '"><div class="part' + (u ? '' : ' noart') + '">' + (u ? '<img class="bg" alt="" src="' + esc(u) + '"><img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)">' : '') +
+          '</div><div class="pt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ps">' + esc(x.sub) + '</div>' : '') + '<div class="pw">' + esc(x.why || '') + '</div></div>';
+      }).join(''));
+    } catch (e) {
+      if (S.view !== 'picks') return;
+      const msg = {
+        nosync: 'Connect ONYX first: picks come from what you watch there. Settings › ONYX Continue watching.',
+        noai: 'Picks aren’t switched on yet. Add ANTHROPIC_API_KEY to the lumen-picks function’s secrets in Supabase.',
+        limit: 'That’s today’s picks used up. Try again tomorrow.',
+        empty: 'Nothing to pick from yet. Start something in ONYX, or connect Trakt.',
+      }[e.message] || 'Couldn’t reach the picks service. Check the network and try again.';
+      pickStep(3, '<div class="perr">' + esc(msg) + '</div>');
+    }
+  }
+
+  // ================================================================ set up from your phone
+  function qrSvg(text) {
+    try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { return ''; }
+  }
+  function openSetup() {
+    push('setup');
+    const r = j(N.phoneStart(), {});
+    $('sstat').className = 'sstat';
+    if (!r.url) { $('sqr').innerHTML = ''; $('surl').textContent = '—'; $('spin').textContent = '—'; $('sstat').textContent = 'Lumen isn’t connected to a network.'; }
+    else { $('sqr').innerHTML = qrSvg(r.url); $('surl').textContent = r.url.replace(/^http:\/\//, '').replace(/\/$/, ''); $('spin').textContent = r.pin; $('sstat').textContent = 'Waiting for your phone…'; }
+    act('s.done', { select: () => pop() });
+    bindMouse($('setup'));
+    setFocus(first());
+  }
+  window.LumenPhone = function (v) {
+    const m = M(), saved = [];
+    if (v.code || v.user || v.profile) {
+      const c = m.onyx.config() || {};
+      const next = { code: v.code || c.code || '', user: v.user || c.user || '', profile: v.profile || c.profile || 'main' };
+      m.onyx.setConfig(next);
+      saved.push(m.onyx.ready() ? 'ONYX connected' : 'ONYX needs both the sync code and username');
+    }
+    if (v.unsplash) { store.set('key', v.unsplash); store.set('cache.photos.' + L.pref('topic'), null); nextBackground(true); saved.push('Unsplash key saved'); }
+    $('sstat').className = 'sstat ok';
+    $('sstat').textContent = saved.length ? saved.join(' · ') : 'Nothing to change';
+    refreshMedia(true);
+    if (S.view === 'setup') setTimeout(() => { if (S.view === 'setup') { pop(); if (S.view === 'sheet') renderSheet('w.onyx'); } }, 1800);
+  };
+
+  // ================================================================ Trakt sign-in (device code)
+  async function openTrakt() {
+    const m = M();
+    if (!m.trakt.available()) { toast('This build has no Trakt app key: add TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET, then rebuild'); return; }
+    push('traktv');
+    act('t.cancel', { select: () => pop() });
+    bindMouse($('traktv'));
+    setFocus(first());
+    $('tcode').textContent = '…'; $('tqr').innerHTML = ''; $('tstat').className = 'sstat'; $('tstat').textContent = 'Getting a code…';
+    let d;
+    try { d = await m.trakt.deviceStart(); } catch (e) { $('tstat').textContent = 'Couldn’t reach Trakt. Try again in a moment.'; return; }
+    if (S.view !== 'traktv') return;
+    $('tcode').textContent = d.user_code; $('turl').textContent = d.verification_url.replace(/^https?:\/\//, '');
+    $('tqr').innerHTML = qrSvg(d.verification_url);
+    $('tstat').textContent = 'Waiting for you to approve Lumen…';
+    const token = {}; S.tpoll = token;
+    let wait = (d.interval || 5) * 1000; const until = Date.now() + d.expires_in * 1000;
+    while (S.tpoll === token && Date.now() < until) {
+      await new Promise(r => setTimeout(r, wait));
+      if (S.tpoll !== token) return;
+      const r = await m.trakt.devicePoll(d.device_code);
+      if (r === 'ok') {
+        $('tstat').className = 'sstat ok'; $('tstat').textContent = 'Signed in' + (m.trakt.user() ? ' as ' + m.trakt.user() : '');
+        refreshMedia(true);
+        setTimeout(() => { if (S.view === 'traktv') { pop(); if (S.view === 'sheet') renderSheet('w.trakt'); } }, 1500);
+        return;
+      }
+      if (r === 'slow') wait += 1000;
+      if (r === 'denied') { $('tstat').textContent = 'Sign-in was declined.'; return; }
+      if (r === 'expired') break;
+    }
+    if (S.tpoll === token) $('tstat').textContent = 'The code ran out. Press Back and try again.';
+  }
+  function traktMenu() {
+    const m = M();
+    menu('Trakt' + (m.trakt.user() ? ' · ' + m.trakt.user() : ''), [
+      ['Refresh now', () => { pop(); refreshMedia(true); toast('Refreshing from Trakt…'); }],
+      ['Sign out', () => { m.trakt.signOut(); pop(); refreshMedia(false); renderSheet('w.trakt'); toast('Signed out of Trakt'); }],
+    ]);
+  }
+
   // ================================================================ focus + navigation
   const cur = () => document.querySelector('.focus[data-f]');
   function setFocus(el) {
@@ -321,18 +523,20 @@
     if (S.view === 'home') showName(el);
     if (S.view === 'apps') $('appcount').textContent = (acts[el.getAttribute('data-f')] || {}).name || '';
   }
-  let nameTimer;
+  // The highlighted tile's name (and episode / time left) appears in its row's heading.
   function showName(el) {
+    const row = el.closest('.row');
+    document.querySelectorAll('#rows .row').forEach(r => { if (r !== row) { r.classList.remove('cur'); r.querySelector('.ri').textContent = ''; } });
+    if (!row) return;
+    row.classList.add('cur');
     const a = acts[el.getAttribute('data-f')] || {};
-    const n = $('appname'); const txt = el.closest('#track') ? (a.name || '') : '';
-    if (n.textContent === txt) return;
-    n.classList.add('swap'); clearTimeout(nameTimer);
-    nameTimer = setTimeout(() => { n.textContent = txt; n.classList.remove('swap'); }, 90);
+    row.querySelector('.ri').textContent = [a.name, a.sub].filter(Boolean).join(' · ');
   }
   function keepVisible(el) {
     const box = el.closest('.gridbox, .sheet');
-    if (el.closest('#track')) {
-      const tr = $('track'), view = window.innerWidth, pad = tr.firstElementChild ? tr.firstElementChild.offsetLeft : 0;
+    if (el.closest('#rows')) layoutRows(el);
+    if (el.closest('.track')) {
+      const tr = el.closest('.track'), view = window.innerWidth, pad = tr.firstElementChild ? tr.firstElementChild.offsetLeft : 0;
       let x = tr._x || 0; const l = el.offsetLeft, w = el.offsetWidth;
       if (l - x < pad) x = l - pad; else if (l + w - x > view - pad) x = l + w - view + pad;
       tr._x = Math.max(0, x); tr.style.transform = 'translateX(' + (-tr._x) + 'px)';
@@ -346,7 +550,7 @@
   }
   function move(dir) {
     if (S.moving && S.view === 'home' && (dir === 'left' || dir === 'right')) return shift(dir === 'left' ? -1 : 1);
-    const c = cur(), items = Array.from(layer().querySelectorAll('[data-f]'));
+    const c = cur(), items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
     if (!c || !layer().contains(c)) { setFocus(items[0]); return; }
     const r = c.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     let best = null, bs = Infinity;
@@ -362,7 +566,7 @@
       if (s < bs) { bs = s; best = el; }
     }
     if (best) setFocus(best);
-    else if (S.view === 'home' && dir === 'down' && c.closest('#track')) openApps();
+    else if (S.view === 'home' && dir === 'down' && c.closest('.track')) openApps();
   }
   function shift(d) {
     const i = S.favs.indexOf(S.moving), k = i + d;
@@ -442,6 +646,9 @@
     $('sfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Close');
     $('gfoot').innerHTML = hint(sel, 'Choose') + hint(back, 'Back');
     $('mfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Cancel');
+    $('pfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Close');
+    $('ufoot').innerHTML = hint(back, 'Close');
+    $('tfoot').innerHTML = hint(back, 'Cancel');
     $('hintline').className = 'hintline' + (k === 'xbox' ? ' xbox' : '');
     $('hintline').innerHTML = S.view === 'home' ? hint(opt, 'Options') + (pads ? hint(all, 'All apps') : '') : '';
   }
@@ -453,7 +660,7 @@
   window.LumenEvent = function (name) {
     if (name === 'apps') { loadApps(); renderDock(); if (S.view === 'apps') renderApps(); if (!cur()) setFocus(first()); }
     else if (name === 'home') { if (S.saverOn) stopSaver(); closeAll(); setFocus($('track').firstElementChild); }
-    else if (name === 'resume') { $('launch').classList.remove('on'); refreshStatus(); renderStatus(); nextBackground(false); }
+    else if (name === 'resume') { $('launch').classList.remove('on'); refreshStatus(); renderStatus(); nextBackground(false); refreshMedia(false); }
     else { refreshStatus(); renderStatus(); }
   };
 
@@ -461,12 +668,16 @@
   loadApps(); refreshStatus();
   document.body.classList.add('v-home');
   renderDock(); renderStatus();
-  $('track').classList.add('enter');
-  setTimeout(() => $('track').classList.remove('enter'), 1200);
+  $('rows').classList.add('enter');
+  setTimeout(() => $('rows').classList.remove('enter'), 1200);
   setFocus($('track').firstElementChild);
   nextBackground(false);
+  act('ask', { name: 'What shall we watch?', select: () => openPicks() });
+  bindMouse($('home'));
+  refreshMedia(false);
   setInterval(renderStatus, 10000);
   setInterval(() => nextBackground(false), 5 * 60e3);
+  setInterval(() => refreshMedia(false), 10 * 60e3);
 
   // ================================================================ desktop mock of the Java bridge
   function mockNative() {
@@ -493,6 +704,9 @@
       launch: () => 'ok', appInfo: () => toast('(preview) App info'), openSettings: () => toast('(preview) SHIELD settings'),
       openHomeSettings: () => {}, openScreensaverSettings: () => toast('(preview) Opens Settings › Screen saver'),
       unsplashKey: () => 'preview', showKeyboard: () => {}, hideKeyboard: () => {},
+      trakt: () => (/notrakt/.test(location.search) ? '{}' : '{"id":"preview","secret":"x"}'),
+      openOnyx: (item, q) => { toast('(preview) Opens ONYX at ' + esc(item ? JSON.parse(item).name || JSON.parse(item).seriesName || 'that title' : '“' + q + '”')); return 'ok'; },
+      phoneStart: () => JSON.stringify({ url: 'http://192.168.1.40:8642/', pin: '4821' }), phoneStop: () => {},
       // Stand-in artwork: on the SHIELD every tile is the app's own banner.
       art: (pkg, kind) => {
         const a = list.find(x => x[0] === pkg) || [pkg, pkg, '#666'], c = col[pkg] || '#666', name = esc(a[1]);

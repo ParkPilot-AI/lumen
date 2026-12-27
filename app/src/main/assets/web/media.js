@@ -1,0 +1,262 @@
+/* Lumen "what's next": ONYX Continue watching (from ONYX's cloud sync), Trakt (Up next, New tonight,
+   watchlist) and "What shall we watch?" (Claude, through the lumen-picks function on ONYX Sync). */
+(function () {
+  'use strict';
+  const L = window.Lumen, store = L.store;
+  const nat = () => L.N || window.LumenAppNative; // Java bridge, or app.js's preview stand-in
+
+  // ============================================================ ONYX sync (read-only)
+  // Same service, code and scope as ONYX (electron/cloudsync.js, syncmerge.js): Lumen only pulls.
+  const SYNC = { host: 'oqxkqxakgyyolthreuod.supabase.co', key: 'sb_publishable_2ze6lKXE84Rxl7cpJtXK7g_2F9NEzCq' };
+  const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const onyx = {
+    config() { return store.get('onyx', null); },
+    ready() { const c = onyx.config(); return !!(c && /^[A-Z0-9]{20,64}$/.test(cleanCode(c.code)) && c.user); },
+    setConfig(c) {
+      store.set('onyx', { code: cleanCode(c.code), user: String(c.user || '').trim(), profile: String(c.profile || 'main').trim() || 'main' });
+      store.set('onyx.data', null); // new household or profile: start afresh
+    },
+    clear() { store.set('onyx', null); store.set('onyx.data', null); },
+    async scope() {
+      const c = onyx.config();
+      return (await L.sha256hex('v2|' + c.user.trim().toLowerCase() + '|' + (c.profile || 'main').trim().toLowerCase())).slice(0, 40);
+    },
+    /** Pull everything new since last time. → true if something changed. */
+    async pull() {
+      if (!onyx.ready()) return false;
+      const c = onyx.config(), scope = await onyx.scope();
+      const d = store.get('onyx.data', null) || { seq: 0, progress: {}, favorites: {} };
+      let changed = false;
+      for (let page = 0; page < 10; page++) {
+        const r = await L.request({
+          host: SYNC.host, method: 'POST', path: '/rest/v1/rpc/onyx_sync_pull',
+          headers: { apikey: SYNC.key, Accept: 'application/json' },
+          body: { p_code: cleanCode(c.code), p_scope: scope, p_since: d.seq || 0 },
+        });
+        if (r.status !== 200 || !Array.isArray(r.data)) { if (page === 0) throw new Error('onyx'); break; }
+        for (const e of r.data) {
+          if (e.doc !== 'progress' && e.doc !== 'favorites') continue;
+          if (e.value == null) delete d[e.doc][e.key]; else d[e.doc][e.key] = e.value;
+          changed = true;
+        }
+        if (r.data.length) d.seq = r.data[r.data.length - 1].seq;
+        if (r.data.length < 2000) break;
+      }
+      d.at = Date.now();
+      store.set('onyx.data', d);
+      return changed;
+    },
+    data() { return store.get('onyx.data', null) || { progress: {}, favorites: {} }; },
+    /** ONYX's own rule (src/lib/store.js continueWatching): unfinished or "up next", newest first, one per series. */
+    continueWatching() {
+      const list = Object.values(onyx.data().progress || {})
+        .filter(p => p && p.item && !p.watched && (p.pos > 30 || p.upNext) && (p.item.kind === 'movie' || p.item.kind === 'episode'))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      const seen = new Set();
+      return list.filter(p => { const k = p.item.kind === 'episode' ? 's' + p.item.seriesId : 'm' + p.item.id; if (seen.has(k)) return false; seen.add(k); return true; })
+        .slice(0, 20).map(p => {
+          const it = p.item, ep = it.kind === 'episode';
+          const left = p.dur > 0 ? Math.max(1, Math.round((p.dur - p.pos) / 60)) : 0;
+          return {
+            id: 'cw:' + p.key, kind: it.kind, item: it,
+            title: ep ? (it.seriesName || it.name) : it.name,
+            sub: ep ? 'S' + it.season + ' E' + it.episode + (it.name ? ' · ' + it.name : '') : (p.upNext ? 'Up next' : ''),
+            note: p.upNext ? 'Next episode' : left ? left + ' min left' : '',
+            pct: p.dur > 0 ? Math.min(100, Math.round(p.pos / p.dur * 100)) : 0,
+            art: ep ? (it.icon || it.seriesIcon) : it.icon,
+            overview: it.plot || '',
+          };
+        });
+    },
+    favourites() {
+      return Object.values(onyx.data().favorites || {})
+        .filter(f => f && f.item && (f.kind === 'movie' || f.kind === 'series'))
+        .map(f => ({ id: 'fav:' + f.kind + ':' + f.item.id, kind: f.kind, item: Object.assign({ kind: f.kind }, f.item), title: f.item.name, art: f.item.icon, overview: f.item.plot || '' }));
+    },
+    open(entry) { return nat().openOnyx(JSON.stringify(entry.item), ''); },
+  };
+
+  // ============================================================ Trakt
+  // Sign-in: device code (trakt.tv/activate). App credentials come from the build (TRAKT_CLIENT_ID/SECRET).
+  const T = { host: 'api.trakt.tv' };
+  const creds = () => { try { return JSON.parse(nat().trakt()); } catch (e) { return {}; } };
+  const tok = () => store.get('trakt.tok', null);
+  async function tcall(method, path, body, auth) {
+    const c = creds();
+    const headers = { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': c.id || '' };
+    if (auth !== false && tok()) headers.Authorization = 'Bearer ' + tok().access;
+    return L.request({ host: T.host, method, path, headers, body });
+  }
+  async function tget(path) {
+    let r = await tcall('GET', path);
+    if (r.status === 401 && await trakt.refresh()) r = await tcall('GET', path);
+    if (r.status !== 200) throw new Error('trakt ' + r.status);
+    return r.data;
+  }
+  const img = (o) => {
+    const im = o && o.images; if (!im) return '';
+    const u = (im.thumb && im.thumb[0]) || (im.fanart && im.fanart[0]) || (im.poster && im.poster[0]) || '';
+    return u ? (/^(https?|data):/.test(u) ? u : 'https://' + u) : '';
+  };
+  const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  async function cached(k, maxAge, f) {
+    const c = store.get('cache.' + k, null);
+    if (c && Date.now() - c.at < maxAge) return c.v;
+    try { const v = await f(); store.set('cache.' + k, { at: Date.now(), v }); return v; } catch (e) { if (c) return c.v; throw e; }
+  }
+
+  const trakt = {
+    available() { return !!creds().id; },
+    signedIn() { return !!tok(); },
+    user() { return store.get('trakt.user', ''); },
+    async deviceStart() {
+      const r = await tcall('POST', '/oauth/device/code', { client_id: creds().id }, false);
+      if (r.status !== 200) throw new Error('trakt ' + r.status);
+      return r.data; // {device_code, user_code, verification_url, expires_in, interval}
+    },
+    /** → 'ok' | 'pending' | 'slow' | 'expired' | 'denied' | 'error' */
+    async devicePoll(code) {
+      const c = creds();
+      const r = await tcall('POST', '/oauth/device/token', { code, client_id: c.id, client_secret: c.secret }, false);
+      if (r.status === 200) { trakt.save(r.data); await trakt.loadUser(); return 'ok'; }
+      return { 400: 'pending', 429: 'slow', 410: 'expired', 418: 'denied', 404: 'expired', 409: 'ok' }[r.status] || 'error';
+    },
+    save(t) { store.set('trakt.tok', { access: t.access_token, refresh: t.refresh_token, exp: (t.created_at + t.expires_in) * 1000 }); },
+    async refresh() {
+      const t = tok(), c = creds(); if (!t) return false;
+      const r = await tcall('POST', '/oauth/token', { refresh_token: t.refresh, client_id: c.id, client_secret: c.secret, redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', grant_type: 'refresh_token' }, false);
+      if (r.status === 200) { trakt.save(r.data); return true; }
+      if (r.status === 400 || r.status === 401) trakt.signOut();
+      return false;
+    },
+    async loadUser() { try { const s = await tget('/users/settings'); store.set('trakt.user', (s.user && (s.user.name || s.user.username)) || ''); } catch (e) { /* keep */ } },
+    signOut() {
+      const t = tok(), c = creds();
+      if (t) tcall('POST', '/oauth/revoke', { token: t.access, client_id: c.id, client_secret: c.secret }, false).catch(() => {});
+      ['trakt.tok', 'trakt.user', 'cache.upnext', 'cache.tonight', 'cache.watchlist'].forEach(k => store.set(k, null));
+    },
+    async ensureFresh() { const t = tok(); if (t && t.exp - Date.now() < 3 * 86400e3) await trakt.refresh(); },
+
+    /** Next unwatched episode of the shows you watched most recently. */
+    upNext() {
+      return cached('upnext', 30 * 60e3, async () => {
+        const watched = (await tget('/sync/watched/shows?extended=noseasons&page=1&limit=30')) || [];
+        watched.sort((a, b) => new Date(b.last_watched_at) - new Date(a.last_watched_at));
+        const out = [];
+        for (const w of watched.slice(0, 14)) {
+          const id = w.show && w.show.ids && w.show.ids.trakt; if (!id) continue;
+          try {
+            const p = await tget('/shows/' + id + '/progress/watched?hidden=false&specials=false');
+            const n = p && p.next_episode; if (!n) continue;
+            const show = await tget('/shows/' + id + '?extended=full,images');
+            out.push({
+              id: 'tn:' + id, kind: 'show', title: w.show.title, year: w.show.year,
+              sub: 'S' + n.season + ' E' + n.number + (n.title ? ' · ' + n.title : ''),
+              note: 'Next episode', art: img(show), overview: show.overview || '', genres: show.genres, runtime: show.runtime,
+            });
+            if (out.length >= 10) break;
+          } catch (e) { /* skip that show */ }
+        }
+        return out;
+      });
+    },
+    /** Episodes of your shows airing today (your Trakt calendar). */
+    tonight() {
+      return cached('tonight.' + ymd(new Date()), 60 * 60e3, async () => {
+        const list = (await tget('/calendars/my/shows/' + ymd(new Date()) + '/1?extended=full,images')) || [];
+        return list.slice(0, 12).map(x => ({
+          id: 'tt:' + x.show.ids.trakt + ':' + x.episode.season + 'x' + x.episode.number, kind: 'show', title: x.show.title,
+          sub: new Date(x.first_aired).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · S' + x.episode.season + ' E' + x.episode.number,
+          note: 'New tonight', art: img(x.show) || img(x.episode), overview: x.episode.overview || x.show.overview || '', genres: x.show.genres, runtime: x.show.runtime,
+        }));
+      });
+    },
+    watchlist() {
+      return cached('watchlist', 3 * 3600e3, async () => {
+        const out = [];
+        for (const type of ['movies', 'shows']) {
+          const list = (await tget('/sync/watchlist/' + type + '/added?extended=full,images&page=1&limit=30').catch(() => [])) || [];
+          list.forEach(x => {
+            const m = x.movie || x.show; if (!m) return;
+            out.push({ id: 'tw:' + type + ':' + m.ids.trakt, kind: x.movie ? 'movie' : 'show', title: m.title, year: m.year, note: 'On your watchlist', art: img(m), overview: m.overview || '', genres: m.genres, runtime: m.runtime });
+          });
+        }
+        return out;
+      });
+    },
+    // Trakt titles open in ONYX's search (ONYX finds it in your playlist).
+    open(entry) { return nat().openOnyx('', entry.title); },
+  };
+
+  // ============================================================ What shall we watch?
+  const picks = {
+    async ask(mood, length, pools) {
+      if (!onyx.ready()) throw new Error('nosync');
+      const all = [], seen = new Set();
+      pools.forEach(list => list.forEach(x => { const k = (x.title || '').toLowerCase(); if (!x.title || seen.has(k)) return; seen.add(k); all.push(x); }));
+      if (!all.length) throw new Error('empty');
+      const cands = all.slice(0, 80).map(x => ({
+        id: x.id, title: x.title, type: x.kind, year: x.year || (x.item && Number(x.item.year)) || undefined,
+        note: [x.note, x.sub].filter(Boolean).join(' · '), overview: x.overview || '', genres: x.genres, runtime: x.runtime,
+      }));
+      const r = await L.request({
+        host: SYNC.host, method: 'POST', path: '/functions/v1/lumen-picks',
+        headers: { apikey: SYNC.key, Authorization: 'Bearer ' + SYNC.key },
+        body: { code: cleanCode(onyx.config().code), mood, length, candidates: cands },
+      });
+      if (r.status === 200 && r.data && Array.isArray(r.data.picks)) {
+        const byId = {}; all.forEach(x => { byId[x.id] = x; });
+        return r.data.picks.map(p => Object.assign({}, byId[p.id], { why: p.why })).filter(p => p.id);
+      }
+      const err = r.data && r.data.error;
+      throw new Error(err === 'not_configured' ? 'noai' : err === 'limit' ? 'limit' : err === 'code' ? 'nosync' : 'net');
+    },
+  };
+
+  window.LumenMedia = { onyx, trakt, picks };
+
+  // ============================================================ browser preview: sample data
+  if (L.isNative) return;
+  const scene = i => {
+    const hue = (i * 47) % 360;
+    return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(' + hue + ',45%,30%)"/><stop offset="1" stop-color="hsl(' + ((hue + 60) % 360) + ',50%,12%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#a)"/><circle cx="' + (140 + i * 61 % 360) + '" cy="120" r="90" fill="hsl(' + hue + ',70%,70%)" opacity=".18"/><path d="M0 300 Q160 ' + (200 + i * 13 % 60) + ' 320 280 T640 260 V360 H0Z" fill="#000" opacity=".35"/></svg>');
+  };
+  // Made-up titles: the preview's stand-ins, not real programmes.
+  const cw = [
+    ['episode', 'The Lighthouse Keepers', 2, 4, 'Fog Warning', 2340, 1100], ['movie', 'Northern Lines', 0, 0, '', 6600, 2400],
+    ['episode', 'Kitchen Brigade', 5, 9, 'Service', 2700, 0, true], ['episode', 'Deep Field', 1, 2, 'Signal', 3000, 900],
+  ];
+  const rows = cw.map((c, i) => ({ key: c[0] + ':' + i, pos: c[6], dur: c[5], upNext: !!c[7], watched: false, updatedAt: Date.now() - i * 3600e3,
+    item: c[0] === 'movie' ? { kind: 'movie', id: 100 + i, name: c[1], icon: scene(i) } : { kind: 'episode', id: 200 + i, seriesId: 300 + i, seriesName: c[1], season: c[2], episode: c[3], name: c[4], icon: scene(i), plot: '' } }));
+  const tshows = [['Harbour Lights', 3, 2, 'The Crossing'], ['Field Notes', 1, 6, 'Migration'], ['Night Market', 2, 1, 'Opening'], ['Summit', 4, 8, 'Whiteout']];
+  window.LumenMock = {
+    request(spec) {
+      const body = typeof spec.body === 'string' ? JSON.parse(spec.body) : (spec.body || {});
+      const p = spec.path || '', ok = data => new Promise(res => setTimeout(() => res({ status: 200, data }), 200));
+      if (p.indexOf('/rest/v1/rpc/onyx_sync_pull') === 0) {
+        const since = body.p_since;
+        return ok(since ? [] : rows.map((r, i) => ({ doc: 'progress', key: r.key, value: r, at: r.updatedAt, seq: i + 1 })));
+      }
+      if (p.indexOf('/sync/watched/shows') === 0) return ok(tshows.map((t, i) => ({ last_watched_at: new Date(Date.now() - i * 86400e3).toISOString(), show: { title: t[0], year: 2025, ids: { trakt: 900 + i } } })));
+      const prog = p.match(/^\/shows\/(\d+)\/progress/);
+      if (prog) { const t = tshows[Number(prog[1]) - 900]; return ok({ next_episode: { season: t[1], number: t[2], title: t[3] } }); }
+      const show = p.match(/^\/shows\/(\d+)\?/);
+      if (show) return ok({ overview: '', genres: ['drama'], runtime: 45, images: { thumb: [scene(Number(show[1]) - 890)] } });
+      if (p.indexOf('/calendars/my/shows') === 0) return ok([{ first_aired: new Date(new Date().setHours(21, 0, 0, 0)).toISOString(), episode: { season: 3, number: 3, title: 'Low Tide' }, show: { title: 'Harbour Lights', ids: { trakt: 900 }, images: { thumb: [scene(12)] } } }]);
+      if (p.indexOf('/sync/watchlist') === 0) return ok([]);
+      if (p.indexOf('/users/settings') === 0) return ok({ user: { username: 'preview' } });
+      if (p.indexOf('/oauth/device/code') === 0) return ok({ device_code: 'x', user_code: '7F3K9QX2', verification_url: 'https://trakt.tv/activate', expires_in: 600, interval: 5 });
+      if (p.indexOf('/oauth/device/token') === 0) return new Promise(res => setTimeout(() => res({ status: 200, data: { access_token: 'a', refresh_token: 'r', created_at: Date.now() / 1000, expires_in: 7776000 } }), 2500));
+      if (p.indexOf('/functions/v1/lumen-picks') === 0) {
+        const c = body.candidates;
+        const why = ['Two episodes from the end, and the fog finally lifts.', 'Cosy and quick — perfect before bed.', 'Big skies and a slow, satisfying story.'];
+        return new Promise(res => setTimeout(() => res({ status: 200, data: { picks: c.slice(0, 3).map((x, i) => ({ id: x.id, why: why[i] })) } }), 1400));
+      }
+      return ok(null);
+    },
+  };
+  // Preview: show the sample household and Trakt as connected.
+  if (!store.get('onyx', null)) store.set('onyx', { code: 'PREVIEWPREVIEWPREVIEWPREV', user: 'preview', profile: 'main' });
+  if (!store.get('trakt.tok', null) && !/notrakt/.test(location.search)) store.set('trakt.tok', { access: 'a', refresh: 'r', exp: Date.now() + 9e9 });
+})();
