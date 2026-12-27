@@ -31,6 +31,7 @@ android {
         if (ks != null) {
             create("release") {
                 storeFile = ks
+                storeType = "pkcs12"
                 storePassword = System.getenv("LUMEN_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("LUMEN_KEY_ALIAS") ?: "lumen"
                 keyPassword = System.getenv("LUMEN_KEY_PASSWORD") ?: System.getenv("LUMEN_KEYSTORE_PASSWORD")

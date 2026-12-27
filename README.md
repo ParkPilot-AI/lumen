@@ -57,6 +57,9 @@ Push this folder to a GitHub repository and add the `UNSPLASH_ACCESS_KEY` secret
 variables › Actions). The **Build Lumen APK** workflow publishes
 `https://github.com/<you>/<repo>/releases/download/latest-apk/Lumen.apk`.
 
+Signing: add the secrets `LUMEN_KEYSTORE_B64` (base64 of a PKCS#12 key store, alias `lumen`) and
+`LUMEN_KEYSTORE_PASSWORD` so every build has the same signature and updates install over the top.
+
 Locally: Android Studio, or `UNSPLASH_ACCESS_KEY=… gradle assembleRelease` (JDK 17, Android SDK 35, Gradle 8.11+).
 
 ## Install on the SHIELD
