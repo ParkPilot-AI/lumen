@@ -10,7 +10,7 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 - **App tiles:** exactly 16:9, the shape of an Android TV banner (320×180 dp), so each app's official banner is
   shown whole, never cropped. Banners are read from the installed apps at 640×360. Phone-only apps without a
   banner show their icon on a wash of the icon's own colour.
-- **All apps:** press ▼ from the favourites row (or Y). Five banners per row.
+- **All apps:** the Apps button in the top bar, the grid tile at the end of your favourites, or Y. Five banners per row.
 - **Favourites:** hold OK (or press X) on any tile → Add / Remove / Move / App info.
   First run picks GeForce NOW, RetroArch, YouTube, ONYX, Moonlight and Steam Link if installed.
 - **Backgrounds:** Settings › Photo topic (any Unsplash topic), Choose a photo (pick one to keep), Change photo
@@ -57,7 +57,7 @@ Images from Trakt and from your provider are downloaded and cached by Lumen (Tra
 | Open | OK | A |
 | Back | Back | B |
 | Tile options | Hold OK | X |
-| All apps | ▼ from the last row, or the grid tile | Y or View |
+| All apps | Apps button in the top bar, or the grid tile | Y or View |
 | Settings | ▲ to the gear | Menu |
 | Home | Home | Xbox button (if passed through) |
 

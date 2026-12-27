@@ -205,7 +205,8 @@
       }
       h += '<div class="pill" title="' + esc(p.name) + '">' + I.pad + '<span class="' + cls + '"><i' + w + '></i></span>' + (txt ? '<span>' + txt + '</span>' : '') + '</div>';
     });
-    h = '<div class="askbtn" data-f="' + act('ask', { name: 'What shall we watch?', select: () => openPicks() }) + '">' + I.spark + 'What shall we watch?</div>' + h;
+    h = '<div class="askbtn" data-f="' + act('allapps', { name: 'Apps', select: () => openApps() }) + '">' + I.grid + 'Apps</div>' +
+      '<div class="askbtn" data-f="' + act('ask', { name: 'What shall we watch?', select: () => openPicks() }) + '">' + I.spark + 'What shall we watch?</div>' + h;
     h += '<div class="pill dim">' + (S.net === 'ethernet' ? I.eth : S.net === 'wifi' ? I.wifi : I.off) + '</div>';
     h += '<div class="iconbtn" data-f="' + act('gear', { name: 'Settings', select: () => openSheet() }) + '">' + I.gear + '</div>';
     const kf = cur() && $('status').contains(cur()) ? cur().getAttribute('data-f') : null;
@@ -578,9 +579,9 @@
     const c = cur();
     let items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
     if (!c || !layer().contains(c)) { setFocus(items[0]); return; }
-    const tr = c.closest('.track');
+    const tr = c.closest('.track, #status');
     if (tr && (dir === 'left' || dir === 'right')) {   // sideways never jumps to another row
-      const sib = Array.from(tr.children), i = sib.indexOf(c) + (dir === 'left' ? -1 : 1);
+      const sib = Array.from(tr.children).filter(e => e.hasAttribute('data-f')), i = sib.indexOf(c) + (dir === 'left' ? -1 : 1);
       if (sib[i]) setFocus(sib[i]);
       return;
     }
@@ -598,7 +599,6 @@
       if (s < bs) { bs = s; best = el; }
     }
     if (best) setFocus(best);
-    else if (S.view === 'home' && dir === 'down' && c.closest('.track')) openApps();
   }
   function shift(d) {
     const i = S.favs.indexOf(S.moving), k = i + d;
