@@ -1,7 +1,7 @@
-// Lumen launcher: "What shall we watch?"
-// Lumen sends a mood, a length and up to 80 candidates (from the household's ONYX Continue watching
-// and favourites, and Trakt). Claude picks three and says why in one line each. Only candidates that
-// were sent can come back, so a pick always opens something real.
+// Lumen launcher: AI for the search screen (mode "search") and the older "What shall we watch?" picks.
+// search: free text ("something like Slow Horses but lighter", "Dune") → up to 8 films or series from
+//   anything, each with a one-line reason. Lumen looks them up on Trakt for artwork and opens them in ONYX.
+// picks: a mood, a length and up to 80 candidates; Claude picks three of those candidates.
 //
 // Access: the household's ONYX sync code (the same credential ONYX's sync uses). public.lumen_ai_take
 // checks it exists and counts calls (60 per household per day). Secrets: ANTHROPIC_API_KEY.
@@ -24,9 +24,62 @@ For each pick write one short, warm line (max 14 words) saying why it fits tonig
 without spoilers.
 Reply with JSON only: {"picks":[{"id":"…","why":"…"},…]}`;
 
+const SEARCH = `You are the search assistant on a family's TV launcher in the UK.
+The person types or says what they want: a title, a person, a genre, a mood, or "like X but Y".
+Suggest up to 8 films or TV series that best match. If they named a specific title, put that title first,
+then close matches. Prefer well-reviewed titles that are easy to find on UK streaming services or TV.
+Mix films and series unless they asked for one kind. Use real titles only, with the year of release
+(first year for a series). You may get a list of things the household watched recently: use it only to
+judge their taste, and don't suggest those exact titles unless asked for them.
+For each, write one short line (max 14 words) on why it fits the request, in British English, no spoilers.
+Reply with JSON only: {"ideas":[{"title":"…","year":2024,"type":"movie"|"show","why":"…"},…]}`;
+
+async function search(apiKey: string, query: string, recent: string[], left: number) {
+  const hint = recent.length ? `\n\nWatched recently: ${recent.join("; ")}` : "";
+  const ai = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 900, system: SEARCH, messages: [{ role: "user", content: `Request: ${query}${hint}` }] }),
+  });
+  if (!ai.ok) return json(502, { error: "ai", status: ai.status });
+  const out = await ai.json();
+  const text: string = (out.content ?? []).map((b: { text?: string }) => b.text ?? "").join("");
+  let ideas: { title?: unknown; year?: unknown; type?: unknown; why?: unknown }[] = [];
+  try {
+    const m = text.match(/\{[\s\S]*\}/);
+    ideas = JSON.parse(m ? m[0] : text).ideas ?? [];
+  } catch {
+    ideas = [];
+  }
+  const seen = new Set<string>();
+  const clean = (Array.isArray(ideas) ? ideas : [])
+    .filter((x) => x && typeof x.title === "string" && x.title.trim())
+    .map((x) => ({
+      title: String(x.title).trim().slice(0, 120),
+      year: Number(x.year) || undefined,
+      type: x.type === "show" ? "show" : "movie",
+      why: String(x.why ?? "").slice(0, 140),
+    }))
+    .filter((x) => { const k = x.title.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 8);
+  return json(200, { ideas: clean, left });
+}
+
+async function allowance(code: string) {
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const take = await fetch(`${url}/rest/v1/rpc/lumen_ai_take`, {
+    method: "POST",
+    headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_code: code, p_limit: LIMIT }),
+  });
+  if (!take.ok) return null;
+  return Number(await take.json());
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json(405, { error: "method" });
-  let input: { code?: string; mood?: string; length?: string; candidates?: Candidate[] };
+  let input: { code?: string; mood?: string; length?: string; candidates?: Candidate[]; mode?: string; query?: string; recent?: unknown[] };
   try {
     input = await req.json();
   } catch {
@@ -34,6 +87,19 @@ Deno.serve(async (req) => {
   }
   const code = String(input.code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!/^[A-Z0-9]{20,64}$/.test(code)) return json(401, { error: "code" });
+
+  if (input.mode === "search") {
+    const query = String(input.query ?? "").trim().slice(0, 200);
+    if (!query) return json(400, { error: "empty" });
+    const recent = (Array.isArray(input.recent) ? input.recent : []).map((t) => String(t).slice(0, 80)).filter(Boolean).slice(0, 25);
+    const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
+    if (!apiKey) return json(503, { error: "not_configured" });
+    const left = await allowance(code);
+    if (left === null) return json(502, { error: "db" });
+    if (left === -1) return json(401, { error: "code" });
+    if (left === -2) return json(429, { error: "limit" });
+    return search(apiKey, query, recent, left);
+  }
   const cands = (Array.isArray(input.candidates) ? input.candidates : [])
     .filter((c) => c && typeof c.id === "string" && typeof c.title === "string")
     .slice(0, 80)
@@ -53,15 +119,8 @@ Deno.serve(async (req) => {
   if (!apiKey) return json(503, { error: "not_configured" });
 
   // Household check + daily allowance.
-  const url = Deno.env.get("SUPABASE_URL")!;
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-  const take = await fetch(`${url}/rest/v1/rpc/lumen_ai_take`, {
-    method: "POST",
-    headers: { apikey: service, Authorization: `Bearer ${service}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_code: code, p_limit: LIMIT }),
-  });
-  if (!take.ok) return json(502, { error: "db" });
-  const left = Number(await take.json());
+  const left = await allowance(code);
+  if (left === null) return json(502, { error: "db" });
   if (left === -1) return json(401, { error: "code" });
   if (left === -2) return json(429, { error: "limit" });
 

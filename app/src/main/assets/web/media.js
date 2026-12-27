@@ -82,7 +82,12 @@
   // new apps in Oct 2026, and its sign-in routes (/oauth/*) live on auth.trakt.tv. Data stays on api.trakt.tv.
   // A secret, if an older app has one (TRAKT_CLIENT_SECRET), is still sent.
   const T = { host: 'api.trakt.tv', auth: 'auth.trakt.tv' };
-  const creds = () => { try { return JSON.parse(nat().trakt()); } catch (e) { return {}; } };
+  // The Trakt app: built in (TRAKT_CLIENT_ID secret), or a Client ID sent from the phone setup page.
+  const creds = () => {
+    let c = {}; try { c = JSON.parse(nat().trakt()) || {}; } catch (e) { /* none */ }
+    if (!c.id) c.id = store.get('trakt.id', '');
+    return c;
+  };
   const tok = () => store.get('trakt.tok', null);
   async function tcall(method, path, body, auth) {
     const c = creds();
@@ -97,6 +102,17 @@
     if (r.status === 401 && await trakt.refresh()) r = await tcall('GET', path);
     if (r.status !== 200) throw new Error('trakt ' + r.status);
     return r.data;
+  }
+  const pick = (im, k) => { const u = im && im[k] && im[k][0]; return u ? (/^(https?|data):/.test(u) ? u : 'https://' + u) : ''; };
+  // A film or series from any Trakt list → the card/spotlight shape the UI uses.
+  function entry(m, kind, extra) {
+    const im = m.images || {};
+    return Object.assign({
+      id: 'tx:' + kind + ':' + m.ids.trakt, kind, title: m.title, year: m.year,
+      art: pick(im, 'fanart') || pick(im, 'thumb') || pick(im, 'poster'), wide: pick(im, 'fanart') || pick(im, 'thumb'),
+      poster: pick(im, 'poster'), logo: pick(im, 'logo') || pick(im, 'clearart'),
+      overview: m.overview || '', genres: m.genres || [], runtime: m.runtime, rating: m.rating, cert: m.certification || '',
+    }, extra || {});
   }
   const img = (o) => {
     const im = o && o.images; if (!im) return '';
@@ -188,6 +204,47 @@
         return out;
       });
     },
+    /** New films and series for the spotlight: films trending now that came out in the last six months,
+        and series that started a new season in the last month, most-followed first. Public data, so it
+        needs only the Client ID, not a sign-in. */
+    spotlight() {
+      return cached('spot', 6 * 3600e3, async () => {
+        const now = Date.now(), from = new Date(now - 30 * 86400e3);
+        const [mv, sh] = await Promise.all([
+          tget('/movies/trending?extended=full,images&page=1&limit=60').catch(() => []),
+          tget('/calendars/all/shows/premieres/' + ymd(from) + '/31?extended=full,images&countries=gb,us').catch(() => []),
+        ]);
+        const films = (mv || []).map(x => x.movie).filter(m => {
+          const r = m && m.released && Date.parse(m.released);
+          return r && r <= now && now - r < 183 * 86400e3 && (m.images && (m.images.fanart || []).length);
+        }).slice(0, 8).map(m => entry(m, 'movie', { badge: 'New film' }));
+        const seen = new Set(), shows = [];
+        (sh || []).sort((a, b) => ((b.show && b.show.votes) || 0) - ((a.show && a.show.votes) || 0)).forEach(x => {
+          const m = x.show; if (!m || seen.has(m.ids.trakt) || !(m.images && (m.images.fanart || []).length)) return;
+          seen.add(m.ids.trakt);
+          const n = x.episode && x.episode.season;
+          shows.push(entry(m, 'show', { badge: n > 1 ? 'Season ' + n : 'New series' }));
+        });
+        const out = [];
+        for (let i = 0; out.length < 12 && (i < films.length || i < shows.length); i++) {
+          if (films[i]) out.push(films[i]);
+          if (shows[i] && out.length < 12) out.push(shows[i]);
+        }
+        return out;
+      });
+    },
+    /** Title search across all films and series. */
+    async search(q) {
+      const r = (await tget('/search/movie,show?query=' + encodeURIComponent(q) + '&extended=full,images&page=1&limit=12')) || [];
+      return r.map(x => x.movie ? entry(x.movie, 'movie') : x.show ? entry(x.show, 'show') : null).filter(Boolean);
+    },
+    /** The best Trakt match for a title Claude suggested (for its artwork). */
+    async find(title, year, kind) {
+      const type = kind === 'show' ? 'show' : 'movie';
+      const r = (await tget('/search/' + type + '?query=' + encodeURIComponent(title) + (year ? '&years=' + year : '') + '&fields=title&extended=full,images&limit=1')) || [];
+      const m = r[0] && r[0][type];
+      return m ? entry(m, type) : null;
+    },
     // Trakt titles open in ONYX's search (ONYX finds it in your playlist).
     open(entry) { return nat().openOnyx('', entry.title); },
   };
@@ -217,7 +274,24 @@
     },
   };
 
-  window.LumenMedia = { onyx, trakt, picks };
+  // ============================================================ search with Claude
+  // Free text ("something like Slow Horses but lighter", "a feel-good family film") → titles from
+  // everything, not just what the household is watching. What they watch is sent as a hint only.
+  const ai = {
+    async ideas(query, recent) {
+      if (!onyx.ready()) throw new Error('nosync');
+      const r = await L.request({
+        host: SYNC.host, method: 'POST', path: '/functions/v1/lumen-picks',
+        headers: { apikey: SYNC.key, Authorization: 'Bearer ' + SYNC.key },
+        body: { code: cleanCode(onyx.config().code), mode: 'search', query, recent: (recent || []).slice(0, 25) },
+      });
+      if (r.status === 200 && r.data && Array.isArray(r.data.ideas)) return r.data.ideas;
+      const err = r.data && r.data.error;
+      throw new Error(err === 'not_configured' ? 'noai' : err === 'limit' ? 'limit' : err === 'code' ? 'nosync' : 'net');
+    },
+  };
+
+  window.LumenMedia = { onyx, trakt, picks, ai };
 
   // ============================================================ browser preview: sample data
   if (L.isNative) return;
@@ -235,6 +309,12 @@
   ];
   const rows = cw.map((c, i) => ({ key: c[0] + ':' + i, pos: c[6], dur: c[5], upNext: !!c[7], watched: false, updatedAt: Date.now() - i * 3600e3,
     item: c[0] === 'movie' ? { kind: 'movie', id: 100 + i, name: c[1], icon: scene(i) } : { kind: 'episode', id: 200 + i, seriesId: 300 + i, seriesName: c[1], season: c[2], episode: c[3], name: c[4], icon: scene(i), plot: '' } }));
+  // Spotlight stand-ins (made up): wide scenes as fanart.
+  const spotM = [['The Glass Orchard', 'Drama', 'A family vineyard hides a secret that the harvest will bring to light.', 0], ['Signal Fire', 'Thriller', 'Stranded on a mountain, five strangers must decide who to trust before nightfall.', 0], ['North Wind', 'Romance', 'Two sailors racing round the world keep crossing paths in the strangest ports.', 0]];
+  const spotS = [['Low Country', 'Comedy', 'A city chef inherits a failing pub in the fens and the regulars who come with it.', 1], ['The Understudy', 'Comedy', 'Opening night is in six days and the lead has vanished.', 2], ['Deep Water', 'Crime', 'A harbour town detective reopens the case that ended her father’s career.', 3]];
+  const wide = i => scene(i * 2);
+  const mk = (t, i, kind, released) => ({ title: t[0], year: 2026, ids: { trakt: 5000 + i }, released, overview: t[2], genres: [t[1].toLowerCase()], runtime: kind === 'movie' ? 104 + i * 7 : 48, rating: 7.1 + (i % 5) / 5, certification: kind === 'movie' ? '12A' : '', votes: 900 - i,
+    images: { fanart: [wide(i + 2)], poster: [scene(i * 2 + 1)], thumb: [wide(i + 2)] } });
   const tshows = [['Harbour Lights', 3, 2, 'The Crossing'], ['Field Notes', 1, 6, 'Migration'], ['Night Market', 2, 1, 'Opening'], ['Summit', 4, 8, 'Whiteout']];
   window.LumenMock = {
     request(spec) {
@@ -254,6 +334,19 @@
       if (p.indexOf('/users/settings') === 0) return ok({ user: { username: 'preview' } });
       if (p.indexOf('/oauth/device/code') === 0) return ok({ device_code: 'x', user_code: '7F3K9QX2', verification_url: 'https://trakt.tv/activate', expires_in: 600, interval: 5 });
       if (p.indexOf('/oauth/device/token') === 0) return new Promise(res => setTimeout(() => res({ status: 200, data: { access_token: 'a', refresh_token: 'r', created_at: Date.now() / 1000, expires_in: 7776000 } }), 2500));
+      if (p.indexOf('/movies/trending') === 0) return ok(spotM.map((t, i) => ({ movie: mk(t, i, 'movie', new Date(Date.now() - (20 + i * 15) * 86400e3).toISOString().slice(0, 10)) })));
+      if (p.indexOf('/calendars/all/shows/premieres') === 0) return ok(spotS.map((t, i) => ({ episode: { season: t[3], number: 1 }, show: mk(t, i + 10, 'show') })));
+      if (p.indexOf('/search/') === 0) {
+        const q = decodeURIComponent((p.match(/query=([^&]*)/) || [])[1] || '').toLowerCase();
+        const all = spotM.map((t, i) => ({ movie: mk(t, i, 'movie') })).concat(spotS.map((t, i) => ({ show: mk(t, i + 10, 'show') })));
+        const hit = all.filter(x => (x.movie || x.show).title.toLowerCase().indexOf(q.split(' ')[0]) >= 0);
+        return ok(/fields=title/.test(p) ? all.filter(x => (x.movie || x.show).title.toLowerCase() === q).slice(0, 1) : (hit.length ? hit : all.slice(0, 5)));
+      }
+      if (p.indexOf('/functions/v1/lumen-picks') === 0 && body.mode === 'search') {
+        const ideas = [['The Glass Orchard', 2025, 'movie', 'A slow-burn mystery with gorgeous autumn photography.'], ['Low Country', 2024, 'show', 'Warm, funny and easy to dip into after a long day.'],
+          ['Signal Fire', 2026, 'movie', 'Tense survival story that never lets up.'], ['The Understudy', 2023, 'show', 'Sharp theatre comedy with a big heart.'], ['North Wind', 2025, 'movie', 'Sweeping and romantic — one for a big screen.']];
+        return new Promise(res => setTimeout(() => res({ status: 200, data: { ideas: ideas.map(x => ({ title: x[0], year: x[1], type: x[2], why: x[3] })) } }), 1600));
+      }
       if (p.indexOf('/functions/v1/lumen-picks') === 0) {
         const c = body.candidates;
         const why = ['Two episodes from the end, and the fog finally lifts.', 'Cosy and quick — perfect before bed.', 'Big skies and a slow, satisfying story.'];

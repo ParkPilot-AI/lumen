@@ -3,7 +3,9 @@ package app.lumen.launcher;
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.speech.RecognizerIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -398,6 +400,27 @@ public class Bridge {
 
     private String readAsset(String path) throws java.io.IOException {
         try (InputStream in = act.getAssets().open(path)) { return readAll(in); }
+    }
+
+    // ------------------------------------------------------------------ voice search
+
+    static final int VOICE_REQUEST = 4711;
+
+    /** Opens Android's speech prompt; MainActivity passes the words to the page as LumenVoice(text). */
+    @JavascriptInterface
+    public String voice() {
+        if (!(act instanceof Activity)) return "missing";
+        final Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title, or what you're in the mood for")
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        if (i.resolveActivity(act.getPackageManager()) == null) return "missing";
+        main.post(new Runnable() {
+            @Override public void run() {
+                try { ((Activity) act).startActivityForResult(i, VOICE_REQUEST); } catch (ActivityNotFoundException | SecurityException ignored) { }
+            }
+        });
+        return "ok";
     }
 
     // ------------------------------------------------------------------ on-screen keyboard (key entry)

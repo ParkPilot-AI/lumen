@@ -43,20 +43,13 @@
     <div class="foot" id="mfoot"></div>
   </div>
 
-  <div class="view picks" id="picks" data-step="1">
-    <div class="pbox">
-      <h2>What shall we watch?</h2>
-      <div class="pstep s1">
-        <div class="sec">Mood</div><div class="chips" id="moods"></div>
-        <div class="sec">Time</div><div class="chips" id="lengths"></div>
-        <div class="pgo" id="pgo" data-f="pgo">Find something</div>
-      </div>
-      <div class="pstep s2"><div class="thinking"><i></i><i></i><i></i></div><div class="pnote">Looking through what you’re watching…</div></div>
-      <div class="pstep s3">
-        <div class="presults" id="presults"></div>
-        <div class="chips"><div class="chip" data-f="p.again">Pick again</div><div class="chip" data-f="p.mood">Change mood</div></div>
-      </div>
-    </div>
+  <div class="view search" id="search">
+    <form class="sbar" id="sform" autocomplete="off">
+      <div class="sfield" data-f="q"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+        <input id="q" type="search" enterkeyhint="search" spellcheck="false" autocomplete="off" placeholder="Films, series, channels, or describe what you fancy"></div>
+      <div class="sbtn" data-f="voice" title="Voice search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg></div>
+    </form>
+    <div class="sbody" id="sbody"></div>
     <div class="foot" id="pfoot"></div>
   </div>
 
@@ -68,7 +61,7 @@
         <div class="stext">
           <ol>
             <li>Scan the code, or open <b id="surl"></b> on a phone on the same network.</li>
-            <li>Enter <b class="pin" id="spin"></b> and fill in what you need: ONYX sync code, username and profile, Unsplash key.</li>
+            <li>Enter <b class="pin" id="spin"></b> and fill in what you need: ONYX sync code, username and profile, Trakt Client ID, Unsplash key.</li>
             <li>Choose <i>Send to the TV</i>.</li>
           </ol>
           <div class="sstat" id="sstat"></div>

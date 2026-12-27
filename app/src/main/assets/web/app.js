@@ -51,6 +51,8 @@
     wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>',
     eth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M8 20v-4M12 20v-4M16 20v-4M9 9V5h6v4"/></svg>',
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M8.5 16a5 5 0 017 0M2 9a15 15 0 015.5-3.5M14 10a10 10 0 015 2.5"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
     pad: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 6h9c2.6 0 4.3 2 4.9 4.8l1 5.1c.4 2-1 3.6-2.7 3.6-1.1 0-1.9-.6-2.5-1.6L16 16H8l-1.2 1.9c-.6 1-1.4 1.6-2.5 1.6-1.7 0-3.1-1.6-2.7-3.6l1-5.1C3.2 8 4.9 6 7.5 6zm-.5 3v1.5H5.5V12H7v1.5h1.5V12H10v-1.5H8.5V9H7zm9.5 0a1 1 0 100 2 1 1 0 000-2zm-2 2a1 1 0 100 2 1 1 0 000-2zm4 0a1 1 0 100 2 1 1 0 000-2zm-2 2a1 1 0 100 2 1 1 0 000-2z"/></svg>',
   };
@@ -109,8 +111,9 @@
   const acts = {};   // data-f id -> { select, hold, name }
   function act(id, o) { acts[id] = o; return id; }
 
-  // Home rows: Continue watching (ONYX), Apps, Up next and New tonight (Trakt). Empty rows are left out.
-  const ROWS = { cw: [], upnext: [], tonight: [] };
+  // Home: Spotlight (new films and series, Trakt), Apps, Up next and New tonight (Trakt). Empty rows are left out.
+  const ROWS = { cw: [], spot: [], upnext: [], tonight: [] };
+  S.spotI = 0; S.spotAt = Date.now();
   function mediaCard(x, open) {
     const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open) });
     const u = L.art(x.art);
@@ -132,12 +135,13 @@
     apps += '<div class="tile add" data-f="' + act('dock:add', { name: 'All apps', select: () => openApps() }) + '">' + I.grid + '</div>';
     const m = M();
     let h = '';
-    if (ROWS.cw.length) h += rowHtml('cw', 'Continue watching', ROWS.cw.map(x => mediaCard(x, () => m.onyx.open(x))).join(''));
+    h += spotHtml();
     h += rowHtml('apps', 'Apps', apps);
     if (ROWS.upnext.length) h += rowHtml('upnext', 'Up next', ROWS.upnext.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     if (ROWS.tonight.length) h += rowHtml('tonight', 'New tonight', ROWS.tonight.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     $('rows').innerHTML = h;
     bindMouse($('rows'));
+    spotPaint(true);
     const el = keep && $('rows').querySelector('[data-f="' + cssEsc(keep) + '"]');
     if (el && S.view === 'home') setFocus(el); else layoutRows(cur());
   }
@@ -148,7 +152,7 @@
     const view = $('rowsview'), rows = $('rows');
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 20, V = view.clientHeight, H = rows.scrollHeight;
     const clear = Math.round(2.8 * rem);                     // bottom fade + room for the highlight's zoom
-    const base = Math.max(Math.round(8.4 * rem), V - clear - H);
+    const base = Math.max(Math.round(($('sinfo') ? 6.2 : 8.4) * rem), V - clear - H);
     let y = base;
     const row = el && el.closest && el.closest('.row');
     if (row) {
@@ -159,6 +163,70 @@
     view.scrollTop = 0; view.scrollLeft = 0;   // the WebView must never scroll this box natively; only the transforms move it
     rows.style.transform = 'translate3d(0,' + y + 'px,0)';
     document.body.classList.toggle('scrolled', y < base - 1);
+  }
+
+  // ================================================================ spotlight
+  // One wide card that cycles through new films and series. ◀ ▶ step through them while it is highlighted;
+  // otherwise it moves on by itself every 9 seconds. OK opens the title in ONYX.
+  function spotHtml() {
+    const m = M(), list = ROWS.spot;
+    if (!list.length && m && m.trakt.available()) return '';   // still loading, or nothing new
+    act('spot', {
+      name: 'Spotlight',
+      select: () => { const x = ROWS.spot[S.spotI]; if (x) openMedia(x, () => M().trakt.open(x)); else openSetup(); },
+      hold: () => { const x = ROWS.spot[S.spotI]; if (x) mediaMenu(x); },
+    });
+    return '<section class="row spotrow" data-row="spot"><div class="spot" data-f="spot">' +
+      '<div class="sbg on" id="sbgA"></div><div class="sbg" id="sbgB"></div><div class="sshade"></div>' +
+      '<div class="sinfo" id="sinfo"></div><div class="sdots" id="sdots"></div></div></section>';
+  }
+  const fmtRun = n => n ? (n >= 60 ? Math.floor(n / 60) + 'h ' + (n % 60 ? (n % 60) + 'm' : '') : n + 'm').trim() : '';
+  const cap = s => String(s || '').replace(/(^|-)\w/g, c => c.toUpperCase()).replace(/-/g, ' ');
+  function spotPaint(instant) {
+    const box = $('sinfo'); if (!box) return;
+    const list = ROWS.spot;
+    if (!list.length) {
+      box.innerHTML = '<div class="sbadge">Spotlight</div><div class="stitle">New films and series</div>' +
+        '<div class="sover">Add a free Trakt Client ID to see what’s new each week. Select to set it up from your phone.</div>';
+      $('sdots').innerHTML = ''; return;
+    }
+    S.spotI = ((S.spotI % list.length) + list.length) % list.length;
+    const x = list[S.spotI];
+    const meta = [x.year, x.rating ? '★ ' + x.rating.toFixed(1) : '', fmtRun(x.runtime), (x.genres || []).slice(0, 2).map(cap).join(', '), x.cert].filter(Boolean);
+    const info = '<div class="sbadge">' + esc(x.badge || 'New') + '</div>' +
+      (x.logo ? '<img class="slogo" alt="' + esc(x.title) + '" src="' + esc(L.art(x.logo)) + '" onerror="this.outerHTML=\'<div class=stitle>' + esc(x.title).replace(/'/g, '&#39;') + '</div>\'">' : '<div class="stitle">' + esc(x.title) + '</div>') +
+      '<div class="smeta">' + meta.map(esc).join('<i>·</i>') + '</div>' +
+      (x.overview ? '<div class="sover">' + esc(x.overview) + '</div>' : '');
+    $('sdots').innerHTML = list.map((_, i) => '<i' + (i === S.spotI ? ' class="on"' : '') + '></i>').join('');
+    // cross-fade the backdrop once the next picture has loaded
+    const a = $('sbgA'), b = $('sbgB'), front = a.classList.contains('on') ? a : b, back = front === a ? b : a;
+    const u = L.art(x.wide || x.art);
+    const show = () => {
+      if (!$('sinfo')) return;
+      if (instant) { front.style.backgroundImage = u ? 'url("' + u + '")' : ''; box.innerHTML = info; box.classList.remove('out'); return; }
+      back.style.backgroundImage = u ? 'url("' + u + '")' : '';
+      back.classList.add('on'); front.classList.remove('on');
+      box.classList.add('out');
+      setTimeout(() => { if ($('sinfo') === box) { box.innerHTML = info; box.classList.remove('out'); } }, 260);
+    };
+    if (!u) return show();
+    const im = new Image(); im.onload = im.onerror = show; im.src = u;
+  }
+  function spotGo(d) {
+    if (!ROWS.spot.length) return;
+    S.spotI += d; S.spotAt = Date.now(); spotPaint(false);
+    if (cur() && cur().getAttribute('data-f') === 'spot') showName(cur());
+  }
+  setInterval(() => {
+    if (S.view === 'home' && !S.saverOn && !document.hidden && ROWS.spot.length > 1 && Date.now() - S.spotAt > 9000) spotGo(1);
+  }, 1000);
+
+  // Hold OK on a film or series: open it, or ask for more like it.
+  function mediaMenu(x) {
+    menu(x.title, [
+      ['Open in ONYX', () => { pop(); openMedia(x, () => M().trakt.open(x)); }],
+      ['More like this', () => { pop(); openSearch('More like ' + x.title + (x.year ? ' (' + x.year + ')' : ''), true); }],
+    ]);
   }
 
   // Films, episodes and shows open in ONYX (Trakt titles as an ONYX search).
@@ -180,6 +248,10 @@
     renderDock();
     if (m.onyx.ready()) {
       try { if (await m.onyx.pull()) { ROWS.cw = m.onyx.continueWatching(); renderDock(); } } catch (e) { /* offline: keep what we have */ }
+    }
+    if (m.trakt.available()) {
+      if (force) store.set('cache.spot', null);
+      try { const sp = await m.trakt.spotlight(); if (JSON.stringify(sp.map(x => x.id)) !== JSON.stringify(ROWS.spot.map(x => x.id))) { ROWS.spot = sp; renderDock(); } } catch (e) { /* keep */ }
     }
     if (m.trakt.available() && m.trakt.signedIn()) {
       if (force) ['cache.upnext', 'cache.watchlist'].forEach(k => store.set(k, null));
@@ -206,7 +278,7 @@
       h += '<div class="pill" title="' + esc(p.name) + '">' + I.pad + '<span class="' + cls + '"><i' + w + '></i></span>' + (txt ? '<span>' + txt + '</span>' : '') + '</div>';
     });
     h = '<div class="askbtn" data-f="' + act('allapps', { name: 'Apps', select: () => openApps() }) + '">' + I.grid + 'Apps</div>' +
-      '<div class="askbtn" data-f="' + act('ask', { name: 'What shall we watch?', select: () => openPicks() }) + '">' + I.spark + 'What shall we watch?</div>' + h;
+      '<div class="askbtn" data-f="' + act('ask', { name: 'Search', select: () => openSearch('', false) }) + '">' + I.search + 'Search</div>' + h;
     h += '<div class="pill dim">' + (S.net === 'ethernet' ? I.eth : S.net === 'wifi' ? I.wifi : I.off) + '</div>';
     h += '<div class="iconbtn" data-f="' + act('gear', { name: 'Settings', select: () => openSheet() }) + '">' + I.gear + '</div>';
     const kf = cur() && $('status').contains(cur()) ? cur().getAttribute('data-f') : null;
@@ -284,7 +356,7 @@
   }
   const cssEsc = s => (window.CSS && CSS.escape) ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&');
   function layer() {
-    return { home: $('home'), apps: $('apps'), sheet: $('sheet'), gallery: $('gallery'), menu: $('menu'), picks: $('picks'), setup: $('setup'), traktv: $('traktv') }[S.view];
+    return { home: $('home'), apps: $('apps'), sheet: $('sheet'), gallery: $('gallery'), menu: $('menu'), search: $('search'), setup: $('setup'), traktv: $('traktv') }[S.view];
   }
   const visible = el => el.offsetParent !== null || el.getClientRects().length > 0;
   const first = () => Array.from(layer().querySelectorAll('[data-f]')).find(visible) || null;
@@ -403,57 +475,102 @@
   const dockTile = pkg => $('track').querySelector('[data-f="fav:' + cssEsc(pkg) + '"]');
   function closeAll() { while (S.stack.length) pop(); }
 
-  // ================================================================ What shall we watch?
-  const MOODS = ['Something light', 'Gripping', 'Make me laugh', 'Feel-good', 'Thought-provoking', 'Surprise me'];
-  const LENGTHS = ['Under 30 minutes', 'About an hour', 'A whole film', 'Any length'];
-  S.mood = MOODS.length - 1; S.len = LENGTHS.length - 1;
-
-  function openPicks() { push('picks'); pickStep(1); }
-  function pickStep(n, html) {
-    $('picks').dataset.step = n;
-    if (n === 1) {
-      const chip = (kind, i, label, on) => '<div class="chip' + (on ? ' on' : '') + '" data-f="' + act(kind + i, { select: () => {
-        if (kind === 'mood') S.mood = i; else S.len = i;
-        pickStep(1); setFocus($('picks').querySelector('[data-f="' + kind + i + '"]'));
-      } }) + '">' + esc(label) + '</div>';
-      $('moods').innerHTML = MOODS.map((m, i) => chip('mood', i, m, i === S.mood)).join('');
-      $('lengths').innerHTML = LENGTHS.map((m, i) => chip('len', i, m, i === S.len)).join('');
-      act('pgo', { select: () => runPicks() });
-      bindMouse($('picks'));
-      if (!$('picks').contains(cur())) setFocus($('picks').querySelector('[data-f="mood' + S.mood + '"]'));
-    } else if (n === 3) {
-      $('presults').innerHTML = html;
-      act('p.again', { select: () => runPicks() });
-      act('p.mood', { select: () => { pickStep(1); setFocus($('pgo')); } });
-      bindMouse($('picks'));
-      setFocus(first());
-    }
+  // ================================================================ search
+  // Type or say anything: a title, an actor, a mood, "like X but funnier". Titles come from Trakt (every
+  // film and series), ideas from Claude, and the ONYX button searches your own channels and playlist.
+  const TRY = ['Something funny for tonight', 'A gripping thriller', 'Feel-good family film', 'Short episodes before bed', 'Best new series this year', 'Something visually stunning'];
+  let sT = null, sRun = 0;
+  function recentTitles() {
+    const m = M(), out = [];
+    try { (m.onyx.ready() ? m.onyx.continueWatching() : []).concat(ROWS.upnext).forEach(x => { if (x.title && out.indexOf(x.title) < 0) out.push(x.title); }); } catch (e) { /* none */ }
+    return out;
   }
-  async function runPicks() {
-    pickStep(2);
-    const m = M();
-    let watch = [];
-    if (m.trakt.signedIn()) { try { watch = await m.trakt.watchlist(); } catch (e) { /* skip */ } }
+  function openSearch(q, run) {
+    if (S.view !== 'search') push('search');
+    const box = $('q');
+    box.value = q || '';
+    act('q', { name: 'Search', select: () => { box.focus(); N.showKeyboard(); } });
+    act('voice', { name: 'Voice search', select: () => voice() });
+    bindMouse($('search'));
+    if (q && run) runSearch(true);
+    else if (q) runSearch(false);
+    else searchIdle();
+    if (!q) setFocus($('search').querySelector('[data-f="q"]'));
+  }
+  function voice() {
+    const r = N.voice ? N.voice() : 'missing';
+    if (r !== 'ok') toast('Voice search isn’t available on this TV. Use the keyboard instead.');
+  }
+  window.LumenVoice = function (text) {
+    if (!text) return;
+    if (S.view !== 'search') openSearch(text, true);
+    else { $('q').value = text; runSearch(true); }
+  };
+  function sect(label, inner, id) {
+    return '<div class="ssec"' + (id ? ' id="' + id + '"' : '') + '><div class="sh">' + label + '</div>' + inner + '</div>';
+  }
+  function searchIdle() {
+    const recent = recentTitles();
+    const tries = (recent[0] ? ['More like ' + recent[0]] : []).concat(TRY);
+    let h = sect('Try asking', '<div class="chips">' + tries.map((t, i) => '<div class="chip" data-f="' + act('try' + i, { select: () => { $('q').value = t; runSearch(true); } }) + '">' + I.spark + esc(t) + '</div>').join('') + '</div>');
+    if (ROWS.spot.length) h += sect('New this month', '<div class="strk"><div class="track">' + ROWS.spot.map(x => scard(x)).join('') + '</div></div>');
+    $('sbody').innerHTML = h;
+    bindMouse($('search'));
+  }
+  function scard(x, why) {
+    const id = act('s:' + x.id, { name: x.title, select: () => openMedia(x, () => M().trakt.open(x)), hold: () => mediaMenu(x) });
+    const u = L.art(x.wide || x.art);
+    const sub = [x.kind === 'show' ? 'Series' : x.kind === 'movie' ? 'Film' : '', x.year].filter(Boolean).join(' · ');
+    return '<div class="scard" data-f="' + esc(id) + '"><div class="sart' + (u ? '' : ' noart') + '">' +
+      (u ? '<img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '<span>' + esc(x.title) + '</span>') +
+      '</div><div class="st">' + esc(x.title) + '</div><div class="ss">' + esc(sub) + '</div>' + (why ? '<div class="sw">' + esc(why) + '</div>' : '') + '</div>';
+  }
+  function searchInput() { clearTimeout(sT); sT = setTimeout(() => runSearch(false), 650); }
+  // full: also ask Claude (on Enter, voice, or a suggestion); otherwise titles only, while typing.
+  async function runSearch(full) {
+    const q = $('q').value.trim(), m = M(), run = ++sRun;
+    if (!q) { searchIdle(); return; }
+    const keepIdeas = !full && $('s-ideas') && $('s-ideas').dataset.q === q ? $('s-ideas').outerHTML : null;
+    const chips = '<div class="chips">' +
+      '<div class="chip" data-f="' + act('s.onyx', { select: () => openMedia({ title: q }, () => N.openOnyx('', q)) }) + '">' + I.search + 'Search ONYX for “' + esc(q) + '”</div>' +
+      (full ? '' : '<div class="chip" data-f="' + act('s.ask', { select: () => runSearch(true) }) + '">' + I.spark + 'Ask Claude</div>') + '</div>';
+    $('sbody').innerHTML = chips +
+      (full ? sect('Ideas from Claude', '<div class="thinking"><i></i><i></i><i></i></div>', 's-ideas') : (keepIdeas || '')) +
+      sect('Titles', m.trakt.available() ? '<div class="thinking"><i></i><i></i><i></i></div>' :
+        '<div class="perr">Add a free Trakt Client ID (Settings › Set up from your phone) to search every film and series.</div>', 's-titles');
+    bindMouse($('search'));
+    if (full && $('search').contains(cur()) && cur().getAttribute('data-f') !== 'q' && cur().getAttribute('data-f') !== 'voice') setFocus($('search').querySelector('[data-f="s.onyx"]'));
+    const fill = (id, html) => {
+      const el = $(id); if (run !== sRun || !el) return;
+      const had = el.contains(cur());
+      el.innerHTML = '<div class="sh">' + el.querySelector('.sh').textContent + '</div>' + html;
+      bindMouse(el);
+      if (had || !$('search').contains(cur())) setFocus($('search').querySelector('[data-f="s.onyx"]'));
+    };
+    if (m.trakt.available()) {
+      m.trakt.search(q).then(list => fill('s-titles', list.length ? '<div class="strk"><div class="track">' + list.map(x => scard(x)).join('') + '</div></div>' : '<div class="perr">No films or series called that. Try the ONYX search for channels.</div>'))
+        .catch(() => fill('s-titles', '<div class="perr">Couldn’t reach Trakt. Check the network.</div>'));
+    }
+    if (!full) return;
     try {
-      const list = await m.picks.ask(MOODS[S.mood], LENGTHS[S.len], [ROWS.cw, m.onyx.favourites(), ROWS.upnext, ROWS.tonight, watch]);
-      if (S.view !== 'picks') return;
-      if (!list.length) throw new Error('empty');
-      pickStep(3, list.map(x => {
-        const fromOnyx = /^(cw|fav):/.test(x.id);
-        const id = act('pick:' + x.id, { select: () => openMedia(x, () => (fromOnyx ? m.onyx.open(x) : m.trakt.open(x))) });
-        const u = L.art(x.art);
-        return '<div class="pcard" data-f="' + esc(id) + '"><div class="part' + (u ? '' : ' noart') + '">' + (u ? '<img class="bg" alt="" src="' + esc(u) + '"><img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)">' : '') +
-          '</div><div class="pt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ps">' + esc(x.sub) + '</div>' : '') + '<div class="pw">' + esc(x.why || '') + '</div></div>';
-      }).join(''));
+      const ideas = await m.ai.ideas(q, recentTitles());
+      if (run !== sRun) return;
+      const cards = await Promise.all(ideas.map(async x => {
+        let e = null;
+        const norm = t => String(t || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, '');
+        if (m.trakt.available()) { try { e = await m.trakt.find(x.title, x.year, x.type); } catch (err) { /* plain card */ } }
+        if (e && norm(e.title) !== norm(x.title)) e = null;   // a different title: show Claude's own instead
+        return Object.assign(e || { id: 'ai:' + x.title, kind: x.type, title: x.title, year: x.year }, { why: x.why });
+      }));
+      fill('s-ideas', cards.length ? '<div class="strk"><div class="track">' + cards.map(x => scard(x, x.why)).join('') + '</div></div>' : '<div class="perr">No ideas for that one. Try describing it differently.</div>');
+      if ($('s-ideas')) $('s-ideas').dataset.q = q;
     } catch (e) {
-      if (S.view !== 'picks') return;
       const msg = {
-        nosync: 'Connect ONYX first: picks come from what you watch there. Settings › ONYX Continue watching.',
-        noai: 'Picks aren’t switched on yet. Add ANTHROPIC_API_KEY to the lumen-picks function’s secrets in Supabase.',
-        limit: 'That’s today’s picks used up. Try again tomorrow.',
-        empty: 'Nothing to pick from yet. Start something in ONYX, or connect Trakt.',
-      }[e.message] || 'Couldn’t reach the picks service. Check the network and try again.';
-      pickStep(3, '<div class="perr">' + esc(msg) + '</div>');
+        nosync: 'Connect ONYX (Settings › ONYX) to switch on AI search. Title search works without it.',
+        noai: 'AI search isn’t switched on yet: add ANTHROPIC_API_KEY to the lumen-picks function’s secrets in Supabase.',
+        limit: 'That’s today’s AI searches used up. Title search still works.',
+      }[e.message] || 'Couldn’t reach the AI service. Check the network and try again.';
+      fill('s-ideas', '<div class="perr">' + esc(msg) + '</div>');
     }
   }
 
@@ -479,6 +596,7 @@
       m.onyx.setConfig(next);
       saved.push(m.onyx.ready() ? 'ONYX connected' : 'ONYX needs both the sync code and username');
     }
+    if (v.traktid) { store.set('trakt.id', v.traktid); store.set('cache.spot', null); saved.push('Trakt Client ID saved'); }
     if (v.unsplash) { store.set('key', v.unsplash); store.set('cache.photos.' + L.pref('topic'), null); nextBackground(true); saved.push('Unsplash key saved'); }
     $('sstat').className = 'sstat ok';
     $('sstat').textContent = saved.length ? saved.join(' · ') : 'Nothing to change';
@@ -489,7 +607,7 @@
   // ================================================================ Trakt sign-in (device code)
   async function openTrakt() {
     const m = M();
-    if (!m.trakt.available()) { toast('This build has no Trakt app: add the TRAKT_CLIENT_ID secret, then rebuild'); return; }
+    if (!m.trakt.available()) { toast('Add a Trakt Client ID first: Settings › Set up from your phone'); return; }
     push('traktv');
     act('t.cancel', { select: () => pop() });
     bindMouse($('traktv'));
@@ -541,10 +659,11 @@
   // The highlighted tile's name (and episode / time left) appears in its row's heading.
   function showName(el) {
     const row = el.closest('.row');
-    document.querySelectorAll('#rows .row').forEach(r => { if (r !== row) { r.classList.remove('cur'); r.querySelector('.ri').textContent = ''; } });
+    document.querySelectorAll('#rows .row').forEach(r => { if (r !== row) { r.classList.remove('cur'); const ri = r.querySelector('.ri'); if (ri) ri.textContent = ''; } });
     if (!row) return;
     row.classList.add('cur');
     const a = acts[el.getAttribute('data-f')] || {};
+    if (!row.querySelector('.ri')) return;
     row.querySelector('.ri').textContent = [a.name, a.sub].filter(Boolean).join(' · ');
   }
   function keepVisible(el) {
@@ -567,7 +686,8 @@
     const tiles = Array.from(tr.children);
     if (!tiles.length) return;
     const first = tiles[0], last = tiles[tiles.length - 1];
-    const viewW = $('rowsview').clientWidth || document.documentElement.clientWidth;
+    const box = tr.parentElement;
+    const viewW = box.clientWidth || document.documentElement.clientWidth;
     const pad = parseFloat(getComputedStyle(tr).paddingLeft) || 0;
     const zoom = Math.ceil(el.offsetWidth * .06);                 // the highlight grows 10%, 5% each side
     const pos = el.offsetLeft - first.offsetLeft;                 // where this tile sits in the row
@@ -584,7 +704,7 @@
     clearTimeout(tr._chk);
     tr._chk = setTimeout(() => {
       if (cur() !== el) return;
-      const v = $('rowsview').getBoundingClientRect(), r = el.getBoundingClientRect();
+      const v = box.getBoundingClientRect(), r = el.getBoundingClientRect();
       let d = 0;
       if (r.right > v.right - pad * .4) d = r.right - (v.right - pad * .4);
       else if (r.left < v.left + pad * .4 && tr._x > 0) d = -Math.min(tr._x, (v.left + pad * .4) - r.left);
@@ -597,6 +717,12 @@
     const c = cur();
     let items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
     if (!c || !layer().contains(c)) { setFocus(items[0]); return; }
+    if (c.getAttribute('data-f') === 'spot' && (dir === 'left' || dir === 'right')) { spotGo(dir === 'left' ? -1 : 1); return; }
+    if (c.getAttribute('data-f') === 'spot' && dir === 'down') {   // into the Apps row, at the first tile on screen
+      const t = Array.from($('track').children).find(e => e.getBoundingClientRect().left >= -2) || $('track').firstElementChild;
+      setFocus(t); return;
+    }
+    if (document.activeElement && document.activeElement.tagName === 'INPUT' && (dir === 'up' || dir === 'down')) { document.activeElement.blur(); N.hideKeyboard(); }
     const tr = c.closest('.track, #status');
     if (tr && (dir === 'left' || dir === 'right')) {   // sideways never jumps to another row
       const sib = Array.from(tr.children).filter(e => e.hasAttribute('data-f')), i = sib.indexOf(c) + (dir === 'left' ? -1 : 1);
@@ -664,6 +790,11 @@
     }
   }
   document.addEventListener('keydown', e => {
+    if (e.target && e.target.id === 'q') {
+      if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); N.hideKeyboard(); clearTimeout(sT); runSearch(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); N.hideKeyboard(); }
+      return;
+    }
     if (e.target && e.target.tagName === 'INPUT' && e.key !== 'Enter' && e.key !== 'Escape') return;
     const m = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'select', ' ': 'select',
       Escape: 'back', Backspace: 'back', o: 'options', ContextMenu: 'options', a: 'apps', s: 'menu', z: 'saver' }[e.key];
@@ -696,7 +827,7 @@
     $('sfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Close');
     $('gfoot').innerHTML = hint(sel, 'Choose') + hint(back, 'Back');
     $('mfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Cancel');
-    $('pfoot').innerHTML = hint(sel, 'Select') + hint(back, 'Close');
+    $('pfoot').innerHTML = hint(sel, 'Select') + hint(opt, 'More like this') + hint(back, 'Close');
     $('ufoot').innerHTML = hint(back, 'Close');
     $('tfoot').innerHTML = hint(back, 'Cancel');
     $('hintline').className = 'hintline' + (k === 'xbox' ? ' xbox' : '');
@@ -715,6 +846,8 @@
   };
 
   // ================================================================ boot
+  $('q').addEventListener('input', searchInput);
+  $('sform').addEventListener('submit', e => { e.preventDefault(); $('q').blur(); N.hideKeyboard(); clearTimeout(sT); runSearch(true); });
   loadApps(); refreshStatus();
   document.body.classList.add('v-home');
   renderDock(); renderStatus();
@@ -752,6 +885,7 @@
       launch: () => 'ok', appInfo: () => toast('(preview) App info'), openSettings: () => toast('(preview) SHIELD settings'),
       openHomeSettings: () => {}, openScreensaverSettings: () => toast('(preview) Opens Settings › Screen saver'),
       unsplashKey: () => 'preview', showKeyboard: () => {}, hideKeyboard: () => {},
+      voice: () => { setTimeout(() => window.LumenVoice('Something like Slow Horses but lighter'), 700); return 'ok'; },
       trakt: () => (/notrakt/.test(location.search) ? '{}' : '{"id":"preview","secret":"x"}'),
       openOnyx: (item, q) => { toast('(preview) Opens ONYX at ' + esc(item ? JSON.parse(item).name || JSON.parse(item).seriesName || 'that title' : '“' + q + '”')); return 'ok'; },
       phoneStart: () => JSON.stringify({ url: 'http://192.168.1.40:8642/', pin: '4821' }), phoneStop: () => {},

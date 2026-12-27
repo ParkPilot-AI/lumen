@@ -24,18 +24,25 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 - **Motion:** tiles rise in on start, focus springs, rows and grids glide, panels slide, apps open with a
   zoom-and-fade, and Lumen fades back in when you return.
 
-## What's next: ONYX, Trakt and "What shall we watch?"
+## Spotlight, search, ONYX and Trakt
 
-- **Continue watching** (from ONYX): what you're part-way through in ONYX on any of your devices, read from
-  ONYX's sync (the same household sync code and profile). Choosing one opens ONYX and resumes it (needs ONYX with
-  the `tv.onyx.app.action.OPEN` intent, ONYX PR #88; an older ONYX just opens).
-- **Up next** and **New tonight** (from Trakt): the next episode of the shows you've been watching, and your shows
-  airing today. They open as a search in ONYX.
-- **What shall we watch?** (button under the clock): pick a mood and how long you have; Claude chooses three things
-  from your Continue watching, ONYX favourites and Trakt, with a line on why. Runs in the `lumen-picks` Supabase
-  function on the ONYX Sync project (`supabase/functions/lumen-picks`), so no AI key is in the app.
+- **Spotlight** (top of the home screen): new films (trending on Trakt, released in the last six months) and series
+  that started a new season in the last month, most-followed first. It moves on every 9 seconds; ◀ ▶ step through it
+  while it's highlighted, OK opens the title as a search in ONYX, Hold OK offers *More like this*. Needs only a Trakt
+  Client ID (no sign-in): built in with the `TRAKT_CLIENT_ID` secret, or sent from the phone setup page.
+- **Search** (top bar): type, or press the mic and say, a title, an actor, a mood or "like X but funnier".
+  - *Titles*: every film and series on Trakt, as you type.
+  - *Ideas from Claude*: on Enter, voice or a suggestion, Claude suggests up to 8 films or series from anything, with a
+    line on why, using what you watch in ONYX and Trakt only as a hint of your taste. Runs in the `lumen-picks`
+    Supabase function on the ONYX Sync project (`supabase/functions/lumen-picks`, mode `search`), so no AI key is in
+    the app; 60 AI searches per household per day.
+  - *Search ONYX for "…"*: hands the words to ONYX's own search, for your channels and playlist.
+- **Up next** and **New tonight** (from Trakt, after signing in): the next episode of the shows you've been watching,
+  and your shows airing today. They open as a search in ONYX.
+- ONYX Continue watching is no longer a row on the home screen, but Lumen still reads it (when connected) as a hint
+  for AI search.
 - **Set up from your phone:** Settings › Set up from your phone shows a QR code; the page on your phone takes the ONYX
-  sync code, provider username, profile and the Unsplash key. It only works while that screen is open and needs the
+  sync code, provider username, profile, a Trakt Client ID and the Unsplash key. It only works while that screen is open and needs the
   4-digit code shown on the TV.
 - **Trakt sign-in:** Settings › Trakt shows a code to enter at trakt.tv/activate.
 
@@ -43,7 +50,7 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 
 | What | Where |
 |---|---|
-| Trakt app | developer.trakt.tv/apps (link a GitHub account first) → create an app; any redirect URI is fine for a Development app (e.g. `urn:ietf:wg:oauth:2.0:oob`). Add its **Client ID** as the GitHub secret `TRAKT_CLIENT_ID` and rebuild. New Trakt apps have no Client Secret and Lumen doesn't need one (set `TRAKT_CLIENT_SECRET` only if an older app has one). A Development app lets you and up to 16 invited people sign in, which is plenty for a household. |
+| Trakt app | developer.trakt.tv/apps (link a GitHub account first) → create an app; any redirect URI is fine for a Development app (e.g. `urn:ietf:wg:oauth:2.0:oob`). Add its **Client ID** as the GitHub secret `TRAKT_CLIENT_ID` and rebuild, or send it from the phone setup page (no rebuild). New Trakt apps have no Client Secret and Lumen doesn't need one (set `TRAKT_CLIENT_SECRET` only if an older app has one). A Development app lets you and up to 16 invited people sign in, which is plenty for a household. |
 | Claude for picks | Supabase → project ONYX Sync → Edge Functions → Secrets: add `ANTHROPIC_API_KEY`. Optional: `LUMEN_AI_MODEL` (default `claude-haiku-5-5`), `LUMEN_AI_DAILY_LIMIT` (default 60 a household a day). |
 | ONYX | Merge ONYX PR #88 and update ONYX on the TV, so Lumen can open titles directly. |
 
