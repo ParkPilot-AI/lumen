@@ -136,15 +136,17 @@
   function layoutRows(el) {
     const view = $('rowsview'), rows = $('rows');
     const rem = window.innerWidth / 96, V = view.clientHeight, H = rows.scrollHeight;
-    const base = Math.max(Math.round(13 * rem), V - H);
+    const clear = Math.round(2.8 * rem);                     // bottom fade + room for the highlight's zoom
+    const base = Math.max(Math.round(8.4 * rem), V - clear - H);
     let y = base;
     const row = el && el.closest && el.closest('.row');
     if (row) {
       const bottom = row.offsetTop + row.offsetHeight;
-      if (y + bottom > V) y = V - bottom;
+      if (y + bottom > V - clear) y = V - clear - bottom;
       if (y + row.offsetTop < 0) y = -row.offsetTop;
     }
-    rows.style.transform = 'translateY(' + y + 'px)';
+    view.scrollTop = 0; view.scrollLeft = 0;   // the WebView must never scroll this box natively; only the transforms move it
+    rows.style.transform = 'translate3d(0,' + y + 'px,0)';
     document.body.classList.toggle('scrolled', y < base - 1);
   }
 
@@ -192,12 +194,13 @@
       }
       h += '<div class="pill" title="' + esc(p.name) + '">' + I.pad + '<span class="' + cls + '"><i' + w + '></i></span>' + (txt ? '<span>' + txt + '</span>' : '') + '</div>';
     });
+    h = '<div class="askbtn" data-f="' + act('ask', { name: 'What shall we watch?', select: () => openPicks() }) + '">' + I.spark + 'What shall we watch?</div>' + h;
     h += '<div class="pill dim">' + (S.net === 'ethernet' ? I.eth : S.net === 'wifi' ? I.wifi : I.off) + '</div>';
     h += '<div class="iconbtn" data-f="' + act('gear', { name: 'Settings', select: () => openSheet() }) + '">' + I.gear + '</div>';
-    const keep = cur() && cur().getAttribute('data-f') === 'gear';
+    const kf = cur() && $('status').contains(cur()) ? cur().getAttribute('data-f') : null;
     $('status').innerHTML = h;
     bindMouse($('status'));
-    if (keep) setFocus($('status').querySelector('[data-f="gear"]'));
+    if (kf) setFocus($('status').querySelector('[data-f="' + kf + '"]'));
     renderHints();
   }
 
@@ -535,12 +538,8 @@
   function keepVisible(el) {
     const box = el.closest('.gridbox, .sheet');
     if (el.closest('#rows')) layoutRows(el);
-    if (el.closest('.track')) {
-      const tr = el.closest('.track'), view = window.innerWidth, pad = tr.firstElementChild ? tr.firstElementChild.offsetLeft : 0;
-      let x = tr._x || 0; const l = el.offsetLeft, w = el.offsetWidth;
-      if (l - x < pad) x = l - pad; else if (l + w - x > view - pad) x = l + w - view + pad;
-      tr._x = Math.max(0, x); tr.style.transform = 'translateX(' + (-tr._x) + 'px)';
-    } else if (box) {
+    if (el.closest('.track')) scrollTrack(el.closest('.track'), el);
+    else if (box) {
       const inner = box.querySelector('.grid, .list'); if (!inner) return;
       const view = box.clientHeight; let y = inner._y || 0;
       const t = el.offsetTop, h = el.offsetHeight, m = view * .18;
@@ -548,6 +547,21 @@
       inner._y = Math.max(0, y); inner.style.transform = 'translateY(' + (-inner._y) + 'px)';
     }
   }
+  // Sideways: once the highlight passes the second tile, the row slides so the highlighted tile sits second
+  // from the left (the one before it peeks in), and it stops when the last tile is fully in view.
+  function scrollTrack(tr, el) {
+    const tiles = Array.from(tr.children);
+    if (!tiles.length) return;
+    const first = tiles[0], last = tiles[tiles.length - 1];
+    const pos = el.offsetLeft - first.offsetLeft;                 // where this tile sits in the row
+    const step = tiles.length > 1 ? tiles[1].offsetLeft - first.offsetLeft : el.offsetWidth;
+    const content = last.offsetLeft + last.offsetWidth - first.offsetLeft;
+    const room = window.innerWidth - 2 * first.offsetLeft;        // visible width inside the side margins
+    const max = Math.max(0, content - room);
+    const x = Math.max(0, Math.min(max, pos - step));
+    tr.style.transform = 'translate3d(' + (-x) + 'px,0,0)';
+  }
+
   function move(dir) {
     if (S.moving && S.view === 'home' && (dir === 'left' || dir === 'right')) return shift(dir === 'left' ? -1 : 1);
     const c = cur(), items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
@@ -672,8 +686,6 @@
   setTimeout(() => $('rows').classList.remove('enter'), 1200);
   setFocus($('track').firstElementChild);
   nextBackground(false);
-  act('ask', { name: 'What shall we watch?', select: () => openPicks() });
-  bindMouse($('home'));
   refreshMedia(false);
   setInterval(renderStatus, 10000);
   setInterval(() => nextBackground(false), 5 * 60e3);

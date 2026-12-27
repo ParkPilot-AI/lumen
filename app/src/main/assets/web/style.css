@@ -38,8 +38,8 @@ body.v-sheet .scrim, body.v-menu .scrim { background-color: rgba(0,0,0,.4); }
 
 /* ---------- clock + status ---------- */
 .clock { position: absolute; left: 3.6rem; top: 2.6rem; transition: transform .6s var(--ease), opacity .5s var(--ease); }
-.clock .t { font-size: 5.4rem; font-weight: 300; letter-spacing: -.02em; line-height: 1; text-shadow: 0 .2rem 1.6rem rgba(0,0,0,.35); }
-.clock .d { font-size: 1.05rem; color: var(--muted); margin-top: .7rem; text-shadow: 0 .1rem .8rem rgba(0,0,0,.4); }
+.clock .t { font-size: 4.6rem; font-weight: 300; letter-spacing: -.02em; line-height: 1; text-shadow: 0 .2rem 1.6rem rgba(0,0,0,.35); }
+.clock .d { font-size: 1rem; color: var(--muted); margin-top: .5rem; text-shadow: 0 .1rem .8rem rgba(0,0,0,.4); }
 body.v-apps .clock, body.v-gallery .clock { opacity: 0; transform: translateY(-1.5rem); }
 
 .status { position: absolute; right: 3.6rem; top: 3rem; display: flex; align-items: center; gap: .8rem; transition: opacity .5s var(--ease); }
@@ -62,25 +62,24 @@ body.v-apps .status, body.v-gallery .status { opacity: 0; }
 .iconbtn.focus { background: #fff; color: #111; transform: scale(1.14); }
 
 /* ---------- home rows ---------- */
-.rowsview { position: absolute; left: 0; right: 0; top: 6rem; bottom: 2.6rem; overflow: hidden;
+.rowsview { position: absolute; left: 0; right: 0; top: 6rem; bottom: 2.6rem; overflow: hidden; overflow: clip;
   -webkit-mask-image: linear-gradient(180deg, transparent, #000 1.6rem, #000 calc(100% - 2.4rem), transparent);
   mask-image: linear-gradient(180deg, transparent, #000 1.6rem, #000 calc(100% - 2.4rem), transparent); transition: transform .6s var(--ease), opacity .45s var(--ease); }
 body.v-apps .rowsview, body.v-gallery .rowsview, body.v-picks .rowsview, body.v-setup .rowsview, body.v-traktv .rowsview { transform: translateY(-3rem); opacity: 0; }
 .rows { position: absolute; left: 0; right: 0; top: 0; transition: transform .5s var(--ease); }
-.row { padding: .9rem 0 .5rem; }
+.row { padding: .9rem 0 .5rem; overflow: hidden; overflow: clip; overflow-clip-margin: 1.2rem; }
 .rhead { display: flex; align-items: baseline; gap: 1rem; margin: 0 3.6rem .8rem; height: 1.5rem; white-space: nowrap; overflow: hidden; }
 .rl { font-size: .8rem; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-shadow: 0 .1rem .6rem rgba(0,0,0,.5); }
 .ri { font-size: 1.05rem; font-weight: 500; text-shadow: 0 .1rem .8rem rgba(0,0,0,.55); overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateX(-.4rem); transition: opacity .25s var(--ease), transform .35s var(--ease); }
 .row.cur .ri { opacity: 1; transform: none; }
 .row.cur .rl { color: var(--ink); }
-.track { display: flex; gap: 1.2rem; padding: 0 3.6rem; transition: transform .42s var(--ease); }
-body.scrolled .clock, body.scrolled .askbtn { opacity: .0; transform: translateY(-1rem); }
-.askbtn { position: absolute; left: 3.6rem; top: 12.2rem; display: inline-flex; align-items: center; gap: .55rem; height: 2.4rem; padding: 0 1.1rem 0 .9rem;
-  border-radius: 1.2rem; background: var(--glass); border: .06rem solid var(--line); font-size: .85rem; color: var(--ink);
-  transition: transform .26s var(--ease), background .26s, color .26s, opacity .5s var(--ease); }
-.askbtn svg { width: 1.05rem; height: 1.05rem; }
-.askbtn.focus { background: #fff; color: #111; transform: scale(1.06); }
-body.v-apps .askbtn, body.v-gallery .askbtn, body.v-picks .askbtn, body.v-setup .askbtn, body.v-traktv .askbtn { opacity: 0; }
+.track { display: flex; gap: 1.2rem; padding: 0 3.6rem; transition: transform .42s var(--ease); will-change: transform; }
+body.scrolled .clock { opacity: 0; transform: translateY(-1rem); }
+.askbtn { display: inline-flex; align-items: center; gap: .5rem; height: 2.2rem; padding: 0 1rem 0 .85rem; border-radius: 1.1rem;
+  background: var(--glass); border: .06rem solid var(--line); font-size: .8rem; color: var(--ink); white-space: nowrap;
+  transition: transform .26s var(--ease), background .26s, color .26s; }
+.askbtn svg { width: 1rem; height: 1rem; }
+.askbtn.focus { background: #fff; color: #111; transform: scale(1.08); }
 
 /* media cards (ONYX / Trakt): stills fill, posters sit whole over a blurred copy */
 .tile.media { background: #16171b; }
