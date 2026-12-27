@@ -34,7 +34,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,9 +43,6 @@ import java.util.concurrent.ConcurrentHashMap;
 /** window.LumenNative: everything the launcher and screensaver pages ask of Android. */
 public class Bridge {
 
-    /** Hidden-but-broadcast Android action carrying a Bluetooth device's battery level. */
-    static final String ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED";
-    private static final String EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL";
     private static final int MICROSOFT_VENDOR_ID = 0x045E;
 
     private final Context act;          // the launcher Activity, or the screensaver service
@@ -54,7 +50,6 @@ public class Bridge {
     private final PackageManager pm;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, byte[]> images = new ConcurrentHashMap<>();
-    private final Map<String, Integer> btBattery = new ConcurrentHashMap<>(); // by BT address
 
     Bridge(Context ctx, WebView web) {
         this.act = ctx;
@@ -299,33 +294,37 @@ public class Bridge {
     }
 
     /**
-     * Game controllers: [{id, name, xbox, battery (0-100, -1 unknown), wired}].
-     * Battery: InputDevice.getBatteryState() on Android 12+, else the Bluetooth battery level
-     * (what the SHIELD shows in Settings › Remotes & Accessories).
+     * Game controllers: [{id, name, xbox, battery (0-100, -1 unknown), wired}], one per physical pad.
+     * Only devices with analog sticks count, so the SHIELD remote and other key-only "gamepads" are left out.
+     * Battery: InputDevice.getBatteryState() on Android 12+; on the SHIELD (Android 11) it is read from the
+     * controller itself over Bluetooth LE (the standard Battery Service, which Xbox Series pads provide).
+     * Unknown stays -1 so the page shows "?" rather than a wrong number.
      */
     @JavascriptInterface
     public String controllers() {
         JSONArray out = new JSONArray();
         Set<String> seen = new HashSet<>();
+        Map<String, Integer> nameUse = new java.util.HashMap<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
             if (!MainActivity.isGamepad(d)) continue;
-            String desc = d.getDescriptor();
-            if (desc != null && !seen.add(desc)) continue;
             String name = d.getName() == null ? "Controller" : d.getName();
+            String key = d.getDescriptor() != null ? d.getDescriptor() : name + d.getVendorId() + ":" + d.getProductId();
+            if (!seen.add(key)) continue;
             boolean xbox = d.getVendorId() == MICROSOFT_VENDOR_ID || name.toLowerCase().contains("xbox");
             int battery = -1;
             boolean wired = false;
             if (Build.VERSION.SDK_INT >= 31) {
                 BatteryState bs = d.getBatteryState();
-                if (bs != null && bs.isPresent() && !Float.isNaN(bs.getCapacity())) {
-                    battery = Math.round(bs.getCapacity() * 100f);
-                }
+                if (bs != null && bs.isPresent() && !Float.isNaN(bs.getCapacity())) battery = Math.round(bs.getCapacity() * 100f);
             }
             if (battery < 0) {
-                int bt = bluetoothBattery(name);
-                if (bt >= 0) battery = bt;
-                else if (bt == NOT_BLUETOOTH && xbox) wired = true; // Xbox pad on USB
+                // Same-named pads (two Xbox controllers) are matched to bonded Bluetooth devices in order.
+                int nth = nameUse.containsKey(name) ? nameUse.get(name) : 0;
+                nameUse.put(name, nth + 1);
+                BluetoothDevice bt = bondedByName(name, nth);
+                if (bt != null) battery = ble().level(bt);
+                else if (xbox) wired = true; // no Bluetooth pairing with that name: plugged in by USB
             }
             try {
                 JSONObject o = new JSONObject();
@@ -340,44 +339,54 @@ public class Bridge {
         return out.toString();
     }
 
-    private static final int NOT_BLUETOOTH = -2;
+    private BleBattery ble;
+    private Runnable onControllersChanged;
 
-    /** Battery % of the bonded, connected Bluetooth device with this name; -1 unknown; -2 no such device. */
-    private int bluetoothBattery(String name) {
+    /** Called (on the main thread) when a controller reports a new battery level. */
+    void setOnControllersChanged(Runnable r) { onControllersChanged = r; }
+
+    private synchronized BleBattery ble() {
+        if (ble == null) {
+            ble = new BleBattery(act, new Runnable() {
+                @Override public void run() { if (onControllersChanged != null) main.post(onControllersChanged); }
+            });
+        }
+        return ble;
+    }
+
+    /** The nth bonded Bluetooth device whose name matches an input device's name, or null. */
+    private BluetoothDevice bondedByName(String name, int nth) {
         try {
             if (Build.VERSION.SDK_INT >= 31
                     && act.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                return -1;
+                return null;
             }
             BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-            if (a == null || !a.isEnabled()) return NOT_BLUETOOTH;
+            if (a == null || !a.isEnabled()) return null;
             Set<BluetoothDevice> bonded = a.getBondedDevices();
-            if (bonded == null) return NOT_BLUETOOTH;
-            boolean found = false;
+            if (bonded == null) return null;
+            java.util.List<BluetoothDevice> hits = new java.util.ArrayList<>();
             for (BluetoothDevice b : bonded) {
                 String bn = b.getName();
-                if (bn == null || !(bn.equalsIgnoreCase(name) || name.toLowerCase().contains(bn.toLowerCase()))) continue;
-                found = true;
-                Integer fromBroadcast = btBattery.get(b.getAddress());
-                int level = -1;
-                try {
-                    Method m = BluetoothDevice.class.getMethod("getBatteryLevel");
-                    Object r = m.invoke(b);
-                    if (r instanceof Integer) level = (Integer) r;
-                } catch (Throwable ignored) { }
-                if (level < 0 && fromBroadcast != null) level = fromBroadcast;
-                if (level >= 0) return Math.min(100, level);
+                if (bn != null && bn.equalsIgnoreCase(name)) hits.add(b);
             }
-            return found ? -1 : NOT_BLUETOOTH;
+            java.util.Collections.sort(hits, new java.util.Comparator<BluetoothDevice>() {
+                @Override public int compare(BluetoothDevice x, BluetoothDevice y) { return x.getAddress().compareTo(y.getAddress()); }
+            });
+            return nth < hits.size() ? hits.get(nth) : null;
         } catch (SecurityException e) {
-            return -1;
+            return null;
         }
     }
 
+    /** A controller (re)connected: read its battery again straight away. */
     void onBluetooth(Intent i) {
-        if (!ACTION_BATTERY_LEVEL_CHANGED.equals(i.getAction())) return;
+        if (!BluetoothDevice.ACTION_ACL_CONNECTED.equals(i.getAction()) && !BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(i.getAction())) return;
         BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-        int level = i.getIntExtra(EXTRA_BATTERY_LEVEL, -1);
-        if (d != null && level >= 0) btBattery.put(d.getAddress(), level);
+        if (d != null && ble != null) ble.forget(d.getAddress());
+    }
+
+    void close() {
+        if (ble != null) ble.close();
     }
 }

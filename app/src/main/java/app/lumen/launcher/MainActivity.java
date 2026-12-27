@@ -51,6 +51,9 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
         super.onCreate(savedInstanceState);
         web = new WebView(this);
         bridge = new Bridge(this, web);
+        bridge.setOnControllersChanged(new Runnable() {
+            @Override public void run() { sendEvent("controllers"); }
+        });
         setContentView(web);
         Web.setup(this, web, bridge, "index.html", new Runnable() {
             @Override public void run() { pageReady = true; }
@@ -106,13 +109,17 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
         return "up".equals(a) || "down".equals(a) || "left".equals(a) || "right".equals(a);
     }
 
+    /**
+     * A real game controller: gamepad buttons AND analog sticks. The SHIELD remote and other key-only
+     * devices also claim to be gamepads (sources 0x701) but have no joystick, so they're excluded.
+     */
     static boolean isGamepad(InputDevice d) {
         if (d == null || d.isVirtual()) return false;
         int s = d.getSources();
-        boolean pad = (s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
-                || (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        boolean buttons = (s & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        boolean sticks = (s & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         String n = d.getName() == null ? "" : d.getName().toLowerCase();
-        return pad && !n.contains("remote");
+        return buttons && sticks && !n.contains("remote");
     }
 
     private static int deviceId(InputDevice d) {
@@ -207,7 +214,6 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
         IntentFilter bf = new IntentFilter();
         bf.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
         bf.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        bf.addAction(Bridge.ACTION_BATTERY_LEVEL_CHANGED);
         register(bluetooth, bf);
 
         InputManager im = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -276,6 +282,7 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
             try { cm.unregisterNetworkCallback(netCallback); } catch (Exception ignored) { }
         }
         ui.removeCallbacksAndMessages(null);
+        bridge.close();
         web.destroy();
         super.onDestroy();
     }

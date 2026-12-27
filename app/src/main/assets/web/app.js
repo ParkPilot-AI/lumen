@@ -111,7 +111,7 @@
     S.controllers.forEach(p => {
       let cls = 'bat', w = '', txt = '';
       if (p.wired) { cls += ' usb'; txt = 'USB'; }
-      else if (p.battery == null || p.battery < 0) { cls += ' unk'; }
+      else if (p.battery == null || p.battery < 0) { cls += ' unk'; txt = '?'; } // not reported (yet)
       else {
         const v = Math.max(0, Math.min(100, p.battery));
         if (v <= 15) cls += ' low'; else if (v <= 35) cls += ' mid';

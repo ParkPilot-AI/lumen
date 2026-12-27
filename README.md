@@ -18,8 +18,9 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 - **Screensaver:** a real SHIELD screensaver — Settings › Device Preferences › Screen saver › **Lumen photos**.
   Unsplash slideshow (new photo every 25 s) with a large clock that drifts slightly every minute so nothing sits
   on the same pixels. Settings › Preview screensaver shows it inside Lumen.
-- **Controllers:** Xbox and SHIELD controllers show a battery level in the top bar (from Bluetooth); a
-  message appears at 10 %. Button hints in menus switch to Xbox glyphs when you use an Xbox controller.
+- **Controllers:** one battery indicator per game controller (the SHIELD remote isn't shown). The level is
+  read from the controller over Bluetooth LE (Battery Service), so it's the controller's own figure; it shows
+  "?" for a pad that doesn't report one, and a message appears at 10 %. Button hints in menus switch to Xbox glyphs when you use an Xbox controller.
 - **Motion:** tiles rise in on start, focus springs, rows and grids glide, panels slide, apps open with a
   zoom-and-fade, and Lumen fades back in when you return.
 
