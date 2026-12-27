@@ -481,9 +481,9 @@
       ['Save', () => { const v = $('keyin').value.trim(); store.set('key', v); N.hideKeyboard(); store.set('cache.photos.' + L.pref('topic'), null); pop(); renderSheet('g.key'); nextBackground(true); }],
       ['Use built-in key', () => { store.set('key', ''); N.hideKeyboard(); pop(); renderSheet('g.key'); nextBackground(true); }],
     ], '<div class="note">Free from unsplash.com/developers (create an app, copy its Access Key). Press OK on the box to type.</div>' +
-      '<div class="field"><input id="keyin" spellcheck="false" autocomplete="off" value="' + esc(store.get('key', '')) + '" placeholder="Access key"></div>');
+      '<div class="field"><input id="keyin" readonly spellcheck="false" autocomplete="off" value="' + esc(store.get('key', '')) + '" placeholder="Access key"></div>');
     const box = $('keyin');
-    act('m.key', { select: () => { box.focus(); N.showKeyboard(); } });
+    act('m.key', { select: () => typeInto('key', 'Unsplash access key') });
     box.parentElement.setAttribute('data-f', 'm.key');
     setFocus(box.parentElement);
   }
@@ -501,27 +501,31 @@
     try { (m.onyx.ready() ? m.onyx.continueWatching() : []).concat(ROWS.upnext).forEach(x => { if (x.title && out.indexOf(x.title) < 0) out.push(x.title); }); } catch (e) { /* none */ }
     return out;
   }
+  // Typing: on the TV a native Android text box (Bridge.textInput) sends text back through LumenText;
+  // in a desktop browser the page's own box is used.
+  function typeInto(id, title) {
+    const box = $(id === 'q' ? 'q' : 'keyin');
+    const r = N.textInput ? N.textInput(id, title, box.value) : 'no';
+    if (r !== 'ok') { box.readOnly = false; box.focus(); }
+  }
+  window.LumenText = function (id, text, done) {
+    if (id === 'q') {
+      if (S.view !== 'search') return;
+      $('q').value = text;
+      if (done) { clearTimeout(sT); runSearch(true); } else searchInput();
+    } else if (id === 'key' && $('keyin')) { $('keyin').value = text; }
+  };
   function openSearch(q, run) {
     if (S.view !== 'search') push('search');
     const box = $('q');
     box.value = q || '';
-    act('q', { name: 'Search', select: () => { box.focus(); N.showKeyboard(); } });
-    act('voice', { name: 'Voice search', select: () => voice() });
+    act('q', { name: 'Search', select: () => typeInto('q', 'Search films, series and channels') });
     bindMouse($('search'));
     if (q && run) runSearch(true);
     else if (q) runSearch(false);
     else searchIdle();
     if (!q) setFocus($('search').querySelector('[data-f="q"]'));
   }
-  function voice() {
-    const r = N.voice ? N.voice() : 'missing';
-    if (r !== 'ok') toast('Voice search isn’t available on this TV. Use the keyboard instead.');
-  }
-  window.LumenVoice = function (text) {
-    if (!text) return;
-    if (S.view !== 'search') openSearch(text, true);
-    else { $('q').value = text; runSearch(true); }
-  };
   function sect(label, inner, id) {
     return '<div class="ssec"' + (id ? ' id="' + id + '"' : '') + '><div class="sh">' + label + '</div>' + inner + '</div>';
   }
@@ -542,7 +546,7 @@
       '</div><div class="st">' + esc(x.title) + '</div><div class="ss">' + esc(sub) + '</div>' + (why ? '<div class="sw">' + esc(why) + '</div>' : '') + '</div>';
   }
   function searchInput() { clearTimeout(sT); sT = setTimeout(() => runSearch(false), 650); }
-  // full: also ask Claude (on Enter, voice, or a suggestion); otherwise titles only, while typing.
+  // full: also ask Claude (on Search/Enter, or a suggestion); otherwise titles only, while typing.
   async function runSearch(full) {
     const q = $('q').value.trim(), m = M(), run = ++sRun;
     if (!q) { searchIdle(); return; }
@@ -555,7 +559,7 @@
       sect('Titles', m.trakt.available() ? '<div class="thinking"><i></i><i></i><i></i></div>' :
         '<div class="perr">Add a free Trakt Client ID (Settings › Set up from your phone) to search every film and series.</div>', 's-titles');
     bindMouse($('search'));
-    if (full && $('search').contains(cur()) && cur().getAttribute('data-f') !== 'q' && cur().getAttribute('data-f') !== 'voice') setFocus($('search').querySelector('[data-f="s.onyx"]'));
+    if (full && $('search').contains(cur()) && cur().getAttribute('data-f') !== 'q') setFocus($('search').querySelector('[data-f="s.onyx"]'));
     const fill = (id, html) => {
       const el = $(id); if (run !== sRun || !el) return;
       const had = el.contains(cur());
@@ -901,7 +905,6 @@
       launch: () => 'ok', appInfo: () => toast('(preview) App info'), openSettings: () => toast('(preview) SHIELD settings'),
       openHomeSettings: () => {}, openScreensaverSettings: () => toast('(preview) Opens Settings › Screen saver'),
       unsplashKey: () => 'preview', showKeyboard: () => {}, hideKeyboard: () => {},
-      voice: () => { setTimeout(() => window.LumenVoice('Something like Slow Horses but lighter'), 700); return 'ok'; },
       trakt: () => (/notrakt/.test(location.search) ? '{}' : '{"id":"preview","secret":"x"}'),
       openOnyx: (item, q) => { toast('(preview) Opens ONYX at ' + esc(item ? JSON.parse(item).name || JSON.parse(item).seriesName || 'that title' : '“' + q + '”')); return 'ok'; },
       phoneStart: () => JSON.stringify({ url: 'http://192.168.1.40:8642/', pin: '4821' }), phoneStop: () => {},

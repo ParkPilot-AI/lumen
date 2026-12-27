@@ -18,10 +18,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.speech.RecognizerIntent;
 import android.webkit.WebView;
-import org.json.JSONObject;
-import java.util.ArrayList;
 
 /**
  * Lumen home screen: a full-screen WebView (assets/web/index.html) driven by the SHIELD remote,
@@ -260,19 +257,6 @@ public class MainActivity extends Activity implements InputManager.InputDeviceLi
         stickDir = null;
         ui.removeCallbacks(stickRepeat);
         selectDown = false;
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != Bridge.VOICE_REQUEST) return;
-        String text = "";
-        if (result == RESULT_OK && data != null) {
-            ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-            if (r != null && !r.isEmpty() && r.get(0) != null) text = r.get(0);
-        }
-        final String js = "window.LumenVoice&&LumenVoice(" + JSONObject.quote(text) + ")";
-        ui.postDelayed(new Runnable() { @Override public void run() { web.evaluateJavascript(js, null); } }, 250);
     }
 
     @Override

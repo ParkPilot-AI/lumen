@@ -4,8 +4,22 @@ import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.content.ActivityNotFoundException;
-import android.speech.RecognizerIntent;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -402,25 +416,90 @@ public class Bridge {
         try (InputStream in = act.getAssets().open(path)) { return readAll(in); }
     }
 
-    // ------------------------------------------------------------------ voice search
+    // ------------------------------------------------------------------ text entry
 
-    static final int VOICE_REQUEST = 4711;
-
-    /** Opens Android's speech prompt; MainActivity passes the words to the page as LumenVoice(text). */
+    /**
+     * Typing goes into a real Android text box in a small dialog, not the web page: the TV keyboard works
+     * reliably with a native box (the page's own input lost the keyboard straight away). Each change is
+     * passed to the page as LumenText(id, text, false), and Search/OK as LumenText(id, text, true).
+     */
     @JavascriptInterface
-    public String voice() {
-        if (!(act instanceof Activity)) return "missing";
-        final Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a title, or what you're in the mood for")
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        if (i.resolveActivity(act.getPackageManager()) == null) return "missing";
+    public String textInput(final String id, final String title, final String value) {
+        if (!(act instanceof Activity)) return "no";
         main.post(new Runnable() {
             @Override public void run() {
-                try { ((Activity) act).startActivityForResult(i, VOICE_REQUEST); } catch (ActivityNotFoundException | SecurityException ignored) { }
+                final Activity a = (Activity) act;
+                if (a.isFinishing()) return;
+                final EditText box = new EditText(a);
+                box.setSingleLine(true);
+                box.setInputType(InputType.TYPE_CLASS_TEXT);
+                box.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+                box.setText(value == null ? "" : value);
+                box.setSelection(box.getText().length());
+                box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                int pad = (int) (20 * a.getResources().getDisplayMetrics().density);
+                FrameLayout wrap = new FrameLayout(a);
+                wrap.setPadding(pad, pad / 2, pad, 0);
+                wrap.addView(box);
+                final boolean search = "q".equals(id);
+                final AlertDialog d = new AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setTitle(title)
+                        .setView(wrap)
+                        .setPositiveButton(search ? "Search" : "Done", null)
+                        .setNegativeButton("Cancel", null)
+                        .create();
+                final boolean[] sent = { false };
+                final Runnable done = new Runnable() {
+                    @Override public void run() {
+                        if (sent[0]) return;
+                        sent[0] = true;
+                        toPage(id, box.getText().toString(), true);
+                        d.dismiss();
+                    }
+                };
+                box.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
+                    @Override public void onTextChanged(CharSequence s, int st, int b, int c) { }
+                    @Override public void afterTextChanged(Editable s) { if (!sent[0]) toPage(id, s.toString(), false); }
+                });
+                box.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                    @Override public boolean onEditorAction(TextView v, int action, KeyEvent ev) {
+                        if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_DONE
+                                || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN)) {
+                            done.run();
+                            return true;
+                        }
+                        return false;
+                    }
+                });
+                d.setOnShowListener(new DialogInterface.OnShowListener() {
+                    @Override public void onShow(DialogInterface di) {
+                        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) { done.run(); }
+                        });
+                        box.requestFocus();
+                        box.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+                                if (imm != null) imm.showSoftInput(box, InputMethodManager.SHOW_IMPLICIT);
+                            }
+                        }, 150);
+                    }
+                });
+                Window w = d.getWindow();
+                if (w != null) {
+                    w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+                    w.setGravity(Gravity.TOP);
+                }
+                d.show();
             }
         });
         return "ok";
+    }
+
+    private void toPage(String id, String text, boolean done) {
+        final String js = "window.LumenText&&LumenText(" + JSONObject.quote(id) + "," + JSONObject.quote(text) + "," + done + ")";
+        web.evaluateJavascript(js, null);
     }
 
     // ------------------------------------------------------------------ on-screen keyboard (key entry)

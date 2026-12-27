@@ -30,9 +30,10 @@ your favourite apps shown as their own official Android TV banners. Includes a m
   that started a new season in the last month, most-followed first. It moves on every 9 seconds; ◀ ▶ step through it
   while it's highlighted, OK opens the title as a search in ONYX, Hold OK offers *More like this*. Needs only a Trakt
   Client ID (no sign-in): built in with the `TRAKT_CLIENT_ID` secret, or sent from the phone setup page.
-- **Search** (top bar): type, or press the mic and say, a title, an actor, a mood or "like X but funnier".
+- **Search** (top bar): press OK on the search box to type (an Android text box with the TV keyboard) a title, an
+  actor, a mood or "like X but funnier"; Search on the keyboard runs it.
   - *Titles*: every film and series on Trakt, as you type.
-  - *Ideas from Claude*: on Enter, voice or a suggestion, Claude suggests up to 8 films or series from anything, with a
+  - *Ideas from Claude*: on Search or a suggestion, Claude suggests up to 8 films or series from anything, with a
     line on why, using what you watch in ONYX and Trakt only as a hint of your taste. Runs in the `lumen-picks`
     Supabase function on the ONYX Sync project (`supabase/functions/lumen-picks`, mode `search`), so no AI key is in
     the app; 60 AI searches per household per day.
