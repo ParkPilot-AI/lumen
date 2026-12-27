@@ -31,6 +31,9 @@ final class Web {
         // Lets chrome://inspect on a computer connected by adb see the launcher's page, for fixing layout on the TV.
         WebView.setWebContentsDebuggingEnabled(true);
         WebSettings s = web.getSettings();
+        s.setTextZoom(100);              // the TV's font-size setting must not resize the layout
+        s.setSupportZoom(false);
+        s.setLoadWithOverviewMode(false);
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);           // settings + caches live in localStorage
         s.setAllowFileAccess(false);

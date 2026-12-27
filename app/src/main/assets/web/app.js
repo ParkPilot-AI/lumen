@@ -146,7 +146,7 @@
   // the screen slides the rows up over the clock's space; the clock fades out until you come back up.
   function layoutRows(el) {
     const view = $('rowsview'), rows = $('rows');
-    const rem = window.innerWidth / 96, V = view.clientHeight, H = rows.scrollHeight;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 20, V = view.clientHeight, H = rows.scrollHeight;
     const clear = Math.round(2.8 * rem);                     // bottom fade + room for the highlight's zoom
     const base = Math.max(Math.round(8.4 * rem), V - clear - H);
     let y = base;
@@ -561,17 +561,35 @@
   }
   // Sideways: once the highlight passes the second tile, the row slides so the highlighted tile sits second
   // from the left (the one before it peeks in), and it stops when the last tile is fully in view.
+  // Widths come from the rows box itself, not window.innerWidth: on the TV's WebView innerWidth can be
+  // wider than the screen, which left the last apps cut off.
   function scrollTrack(tr, el) {
     const tiles = Array.from(tr.children);
     if (!tiles.length) return;
     const first = tiles[0], last = tiles[tiles.length - 1];
+    const viewW = $('rowsview').clientWidth || document.documentElement.clientWidth;
+    const pad = parseFloat(getComputedStyle(tr).paddingLeft) || 0;
+    const zoom = Math.ceil(el.offsetWidth * .06);                 // the highlight grows 10%, 5% each side
     const pos = el.offsetLeft - first.offsetLeft;                 // where this tile sits in the row
     const step = tiles.length > 1 ? tiles[1].offsetLeft - first.offsetLeft : el.offsetWidth;
     const content = last.offsetLeft + last.offsetWidth - first.offsetLeft;
-    const room = window.innerWidth - 2 * first.offsetLeft;        // visible width inside the side margins
-    const max = Math.max(0, content - room);
-    const x = Math.max(0, Math.min(max, pos - step));
+    const max = Math.max(0, content - (viewW - 2 * pad) + (content > viewW - 2 * pad ? zoom : 0));
+    let x = Math.max(0, Math.min(max, pos - step));
+    // never leave the highlighted tile itself partly off screen
+    if (pad + pos - x + el.offsetWidth + zoom > viewW) x = pad + pos + el.offsetWidth + zoom - viewW;
+    if (pad + pos - x - zoom < 0) x = Math.max(0, pad + pos - zoom);
+    tr._x = x;
     tr.style.transform = 'translate3d(' + (-x) + 'px,0,0)';
+    // once the slide settles, check what is really on screen and nudge if the TV disagrees with the maths
+    clearTimeout(tr._chk);
+    tr._chk = setTimeout(() => {
+      if (cur() !== el) return;
+      const v = $('rowsview').getBoundingClientRect(), r = el.getBoundingClientRect();
+      let d = 0;
+      if (r.right > v.right - pad * .4) d = r.right - (v.right - pad * .4);
+      else if (r.left < v.left + pad * .4 && tr._x > 0) d = -Math.min(tr._x, (v.left + pad * .4) - r.left);
+      if (Math.abs(d) > 1) { tr._x += d; tr.style.transform = 'translate3d(' + (-tr._x) + 'px,0,0)'; }
+    }, 480);
   }
 
   function move(dir) {
