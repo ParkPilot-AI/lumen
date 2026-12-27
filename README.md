@@ -43,7 +43,7 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 
 | What | Where |
 |---|---|
-| Trakt app | trakt.tv/oauth/applications → New application, redirect URI `urn:ietf:wg:oauth:2.0:oob`. Add its Client ID and Secret as GitHub secrets `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`, then rebuild. |
+| Trakt app | developer.trakt.tv/apps (link a GitHub account first) → create an app; any redirect URI is fine for a Development app (e.g. `urn:ietf:wg:oauth:2.0:oob`). Add its **Client ID** as the GitHub secret `TRAKT_CLIENT_ID` and rebuild. New Trakt apps have no Client Secret and Lumen doesn't need one (set `TRAKT_CLIENT_SECRET` only if an older app has one). A Development app lets you and up to 16 invited people sign in, which is plenty for a household. |
 | Claude for picks | Supabase → project ONYX Sync → Edge Functions → Secrets: add `ANTHROPIC_API_KEY`. Optional: `LUMEN_AI_MODEL` (default `claude-haiku-5-5`), `LUMEN_AI_DAILY_LIMIT` (default 60 a household a day). |
 | ONYX | Merge ONYX PR #88 and update ONYX on the TV, so Lumen can open titles directly. |
 

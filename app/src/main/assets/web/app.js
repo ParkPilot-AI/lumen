@@ -474,7 +474,7 @@
   // ================================================================ Trakt sign-in (device code)
   async function openTrakt() {
     const m = M();
-    if (!m.trakt.available()) { toast('This build has no Trakt app key: add TRAKT_CLIENT_ID and TRAKT_CLIENT_SECRET, then rebuild'); return; }
+    if (!m.trakt.available()) { toast('This build has no Trakt app: add the TRAKT_CLIENT_ID secret, then rebuild'); return; }
     push('traktv');
     act('t.cancel', { select: () => pop() });
     bindMouse($('traktv'));

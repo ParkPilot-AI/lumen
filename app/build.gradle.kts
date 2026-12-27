@@ -8,7 +8,8 @@ plugins {
 val unsplashKey: String = (System.getenv("UNSPLASH_ACCESS_KEY") ?: (findProperty("unsplashKey") as String?) ?: "")
     .replace("\\", "").replace("\"", "")
 
-// Trakt app (trakt.tv/oauth/applications): TRAKT_CLIENT_ID / TRAKT_CLIENT_SECRET. Optional.
+// Trakt app (developer.trakt.tv/apps): TRAKT_CLIENT_ID. TRAKT_CLIENT_SECRET only if an older app has one
+// (new apps get none since Oct 2026; Lumen signs in with the Client ID alone).
 fun secret(env: String, prop: String): String =
     (System.getenv(env) ?: (findProperty(prop) as String?) ?: "").replace("\\", "").replace("\"", "")
 val traktId = secret("TRAKT_CLIENT_ID", "traktClientId")

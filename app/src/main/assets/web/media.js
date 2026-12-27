@@ -78,16 +78,20 @@
   };
 
   // ============================================================ Trakt
-  // Sign-in: device code (trakt.tv/activate). App credentials come from the build (TRAKT_CLIENT_ID/SECRET).
-  const T = { host: 'api.trakt.tv' };
+  // Sign-in: device code (trakt.tv/activate) with the Client ID alone: Trakt stopped issuing client secrets to
+  // new apps in Oct 2026, and its sign-in routes (/oauth/*) live on auth.trakt.tv. Data stays on api.trakt.tv.
+  // A secret, if an older app has one (TRAKT_CLIENT_SECRET), is still sent.
+  const T = { host: 'api.trakt.tv', auth: 'auth.trakt.tv' };
   const creds = () => { try { return JSON.parse(nat().trakt()); } catch (e) { return {}; } };
   const tok = () => store.get('trakt.tok', null);
   async function tcall(method, path, body, auth) {
     const c = creds();
     const headers = { 'Content-Type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': c.id || '' };
     if (auth !== false && tok()) headers.Authorization = 'Bearer ' + tok().access;
-    return L.request({ host: T.host, method, path, headers, body });
+    return L.request({ host: path.indexOf('/oauth/') === 0 ? T.auth : T.host, method, path, headers, body });
   }
+  // OAuth body: client_id, plus client_secret only for an app that has one.
+  const oauthBody = extra => { const c = creds(); const b = Object.assign({ client_id: c.id }, extra); if (c.secret) b.client_secret = c.secret; return b; };
   async function tget(path) {
     let r = await tcall('GET', path);
     if (r.status === 401 && await trakt.refresh()) r = await tcall('GET', path);
@@ -117,23 +121,22 @@
     },
     /** → 'ok' | 'pending' | 'slow' | 'expired' | 'denied' | 'error' */
     async devicePoll(code) {
-      const c = creds();
-      const r = await tcall('POST', '/oauth/device/token', { code, client_id: c.id, client_secret: c.secret }, false);
+      const r = await tcall('POST', '/oauth/device/token', oauthBody({ code }), false);
       if (r.status === 200) { trakt.save(r.data); await trakt.loadUser(); return 'ok'; }
       return { 400: 'pending', 429: 'slow', 410: 'expired', 418: 'denied', 404: 'expired', 409: 'ok' }[r.status] || 'error';
     },
     save(t) { store.set('trakt.tok', { access: t.access_token, refresh: t.refresh_token, exp: (t.created_at + t.expires_in) * 1000 }); },
     async refresh() {
-      const t = tok(), c = creds(); if (!t) return false;
-      const r = await tcall('POST', '/oauth/token', { refresh_token: t.refresh, client_id: c.id, client_secret: c.secret, redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', grant_type: 'refresh_token' }, false);
+      const t = tok(); if (!t) return false;
+      const r = await tcall('POST', '/oauth/token', oauthBody({ refresh_token: t.refresh, redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', grant_type: 'refresh_token' }), false);
       if (r.status === 200) { trakt.save(r.data); return true; }
       if (r.status === 400 || r.status === 401) trakt.signOut();
       return false;
     },
     async loadUser() { try { const s = await tget('/users/settings'); store.set('trakt.user', (s.user && (s.user.name || s.user.username)) || ''); } catch (e) { /* keep */ } },
     signOut() {
-      const t = tok(), c = creds();
-      if (t) tcall('POST', '/oauth/revoke', { token: t.access, client_id: c.id, client_secret: c.secret }, false).catch(() => {});
+      const t = tok();
+      if (t) tcall('POST', '/oauth/revoke', oauthBody({ token: t.access }), false).catch(() => {});
       ['trakt.tok', 'trakt.user', 'cache.upnext', 'cache.tonight', 'cache.watchlist'].forEach(k => store.set(k, null));
     },
     async ensureFresh() { const t = tok(); if (t && t.exp - Date.now() < 3 * 86400e3) await trakt.refresh(); },
