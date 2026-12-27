@@ -182,6 +182,25 @@
   }
   const fmtRun = n => n ? (n >= 60 ? Math.floor(n / 60) + 'h ' + (n % 60 ? (n % 60) + 'm' : '') : n + 'm').trim() : '';
   const cap = s => String(s || '').replace(/(^|-)\w/g, c => c.toUpperCase()).replace(/-/g, ' ');
+  function spotInfo(x, measuring) {
+    const meta = [x.year, x.rating ? '★ ' + x.rating.toFixed(1) : '', fmtRun(x.runtime), (x.genres || []).slice(0, 2).map(cap).join(', '), x.cert].filter(Boolean);
+    return '<div class="sbadge">' + esc(x.badge || 'New') + '</div>' +
+      (x.logo ? (measuring ? '<div class="slogo" style="height:5.6rem"></div>' : '<img class="slogo" alt="' + esc(x.title) + '" src="' + esc(L.art(x.logo)) + '" onerror="this.outerHTML=\'<div class=stitle>' + esc(x.title).replace(/'/g, '&#39;') + '</div>\'">')
+        : '<div class="stitle">' + esc(x.title) + '</div>') +
+      '<div class="smeta">' + meta.map(esc).join('<i>·</i>') + '</div>' +
+      (x.overview ? '<div class="sover">' + esc(x.overview) + '</div>' : '');
+  }
+  // The card is as tall as the longest description in the current set (never shorter than 22rem), so
+  // every summary shows in full and the card doesn't change height as it cycles.
+  function spotFit() {
+    const spot = document.querySelector('.spot'), box = $('sinfo'); if (!spot || !box) return;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 20;
+    const m = document.createElement('div'); m.className = 'sinfo measure'; spot.appendChild(m);
+    let h = box.scrollHeight;
+    ROWS.spot.forEach(x => { m.innerHTML = spotInfo(x, true); h = Math.max(h, m.scrollHeight); });
+    m.remove();
+    spot.style.height = Math.ceil(Math.max(22 * rem, 2.2 * rem + h + 4 * rem)) + 'px';
+  }
   function spotPaint(instant) {
     const box = $('sinfo'); if (!box) return;
     const list = ROWS.spot;
@@ -192,12 +211,9 @@
     }
     S.spotI = ((S.spotI % list.length) + list.length) % list.length;
     const x = list[S.spotI];
-    const meta = [x.year, x.rating ? '★ ' + x.rating.toFixed(1) : '', fmtRun(x.runtime), (x.genres || []).slice(0, 2).map(cap).join(', '), x.cert].filter(Boolean);
-    const info = '<div class="sbadge">' + esc(x.badge || 'New') + '</div>' +
-      (x.logo ? '<img class="slogo" alt="' + esc(x.title) + '" src="' + esc(L.art(x.logo)) + '" onerror="this.outerHTML=\'<div class=stitle>' + esc(x.title).replace(/'/g, '&#39;') + '</div>\'">' : '<div class="stitle">' + esc(x.title) + '</div>') +
-      '<div class="smeta">' + meta.map(esc).join('<i>·</i>') + '</div>' +
-      (x.overview ? '<div class="sover">' + esc(x.overview) + '</div>' : '');
+    const info = spotInfo(x);
     $('sdots').innerHTML = list.map((_, i) => '<i' + (i === S.spotI ? ' class="on"' : '') + '></i>').join('');
+    if (instant) spotFit();
     // cross-fade the backdrop once the next picture has loaded
     const a = $('sbgA'), b = $('sbgB'), front = a.classList.contains('on') ? a : b, back = front === a ? b : a;
     const u = L.art(x.wide || x.art);
