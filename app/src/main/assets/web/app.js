@@ -114,12 +114,12 @@
   function act(id, o) { acts[id] = o; return id; }
 
   // Home: Spotlight (new films and series, Trakt), Apps, Up next and New tonight (Trakt). Empty rows are left out.
-  const ROWS = { cw: [], spot: [], upnext: [], tonight: [] };
+  const ROWS = { cw: [], spot: [], upnext: [], tonight: [], favs: [], trendM: [], trendS: [] };
   S.spotI = 0; S.spotAt = Date.now();
-  function mediaCard(x, open) {
-    const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open) });
+  function mediaCard(x, open, hold) {
+    const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open), hold });
     const u = L.art(x.art);
-    return '<div class="tile media' + (u ? '' : ' noart') + '" data-f="' + esc(id) + '">' +
+    return '<div class="tile media' + (u ? '' : ' noart') + (x.logo ? ' logo' : '') + '" data-f="' + esc(id) + '">' +
       (u ? '<img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '') +
       '<div class="mcap"><div class="mt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ms">' + esc(x.sub) + '</div>' : '') + '</div>' +
       (x.pct ? '<i class="bar"><b style="width:' + x.pct + '%"></b></i>' : '') + '</div>';
@@ -178,10 +178,14 @@
     const m = M();
     let h = '';
     h += spotHtml();
+    if (ROWS.favs.length) h += rowHtml('favs', 'ONYX favourites', ROWS.favs.map(x => mediaCard(x, () => m.onyx.open(x))).join(''));
     if (ROWS.upnext.length) h += rowHtml('upnext', 'Up next', ROWS.upnext.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     if (ROWS.tonight.length) h += rowHtml('tonight', 'New tonight', ROWS.tonight.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
+    if (ROWS.trendM.length) h += rowHtml('trendm', 'Trending films', ROWS.trendM.map(x => mediaCard(x, () => m.trakt.open(x), () => mediaMenu(x))).join(''));
+    if (ROWS.trendS.length) h += rowHtml('trends', 'Trending series', ROWS.trendS.map(x => mediaCard(x, () => m.trakt.open(x), () => mediaMenu(x))).join(''));
     $('rows').innerHTML = h;
-    $('peek').innerHTML = h ? '<span>' + esc([ROWS.spot.length || $('sinfo') ? 'Spotlight' : '', ROWS.upnext.length ? 'Up next' : '', ROWS.tonight.length ? 'New tonight' : ''].filter(Boolean).join(' · ')) + '</span><i>▾</i>' : '';
+    const parts = [h.indexOf('spotrow') >= 0 ? 'Spotlight' : '', ROWS.favs.length ? 'ONYX favourites' : '', ROWS.upnext.length ? 'Up next' : '', ROWS.trendM.length || ROWS.trendS.length ? 'Trending' : ''].filter(Boolean);
+    $('peek').innerHTML = h ? '<span>' + esc(parts.join(' · ')) + '</span><i>▾</i>' : '';
     bindMouse($('home'));
     spotPaint(true);
     const el = keep && $('home').querySelector('[data-f="' + cssEsc(keep) + '"]');
@@ -301,13 +305,20 @@
   async function refreshMedia(force) {
     const m = M(); if (!m) return;
     ROWS.cw = m.onyx.ready() ? m.onyx.continueWatching() : [];
+    ROWS.favs = m.onyx.ready() ? m.onyx.favourites() : [];
     if (!(m.trakt.available() && m.trakt.signedIn())) { ROWS.upnext = []; ROWS.tonight = []; }
     renderDock();
     if (m.onyx.ready()) {
-      try { if (await m.onyx.pull()) { ROWS.cw = m.onyx.continueWatching(); renderDock(); } } catch (e) { /* offline: keep what we have */ }
+      try { if (await m.onyx.pull()) { ROWS.cw = m.onyx.continueWatching(); ROWS.favs = m.onyx.favourites(); renderDock(); } } catch (e) { /* offline: keep what we have */ }
     }
     if (m.trakt.available()) {
       if (force) store.set('cache.spot', null);
+      if (force) ['cache.trend.movies', 'cache.trend.shows'].forEach(k => store.set(k, null));
+      try {
+        const [tm, ts] = await Promise.all([m.trakt.trending('movies').catch(() => ROWS.trendM), m.trakt.trending('shows').catch(() => ROWS.trendS)]);
+        const ids = l => l.map(x => x.id).join();
+        if (ids(tm) !== ids(ROWS.trendM) || ids(ts) !== ids(ROWS.trendS)) { ROWS.trendM = tm; ROWS.trendS = ts; renderDock(); }
+      } catch (e) { /* keep */ }
       try { const sp = await m.trakt.spotlight(); if (JSON.stringify(sp.map(x => x.id)) !== JSON.stringify(ROWS.spot.map(x => x.id))) { ROWS.spot = sp; renderDock(); } } catch (e) { /* keep */ }
     }
     if (m.trakt.available() && m.trakt.signedIn()) {
@@ -811,6 +822,16 @@
     if (c.closest('#heroes') && dir === 'down') {
       const t = Array.from($('track').children).find(e => e.getBoundingClientRect().left >= -2) || $('track').firstElementChild;
       setFocus(t); return;
+    }
+    // between rows on the lower page: always the next row, at the card nearest sideways
+    if (c.closest('#rows') && (dir === 'up' || dir === 'down')) {
+      const rowsL = Array.from($('rows').children), ri = rowsL.indexOf(c.closest('.row')), next = rowsL[ri + (dir === 'down' ? 1 : -1)];
+      if (next) {
+        const cx = c.getBoundingClientRect().left + c.offsetWidth / 2;
+        let best = null, bd = Infinity;
+        next.querySelectorAll('[data-f]').forEach(e => { const q = e.getBoundingClientRect(), d = Math.abs(q.left + q.width / 2 - cx); if (d < bd) { bd = d; best = e; } });
+        if (best) { setFocus(best); return; }
+      }
     }
     if (c.closest('#more') && dir === 'up' && c.closest('.row') === $('rows').firstElementChild) {
       setFocus(dockTile(S.homeDock) || $('track').firstElementChild); return;

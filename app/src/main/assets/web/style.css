@@ -149,6 +149,10 @@ body.topfocus .topbar { opacity: 1; }
 .tile.media.portrait img.fg { object-fit: contain; }
 .tile.media::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.82)); }
 .tile.media.noart { background: linear-gradient(150deg, #2a2d36, #15161a); }
+/* channel logos (square, small): whole and centred on a dark card, never stretched */
+.tile.media.logo { background: radial-gradient(circle at 50% 40%, #1d2430, var(--card) 70%); }
+.tile.media.logo img.fg { inset: 14% 30% 30%; width: 40%; height: 56%; object-fit: contain; }
+.tile.media.logo::after { background: linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.7)); }
 .mcap { position: absolute; left: .8rem; right: .8rem; bottom: .7rem; z-index: 1; }
 .mt { font-size: .82rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms { font-size: .62rem; color: var(--muted); margin-top: .1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

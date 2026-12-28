@@ -37,7 +37,10 @@ your favourite apps shown as their own official Android TV banners. Includes a m
   card to choose a different app for it (also Settings › TV card app / GeForce NOW card app).
 - **Dock**: your other favourite apps as small 16:9 banners, dimmed to 60% until highlighted, then the All apps
   tile. Hold OK: Launch, App info, Assign to TV, Assign to GeForce NOW, Move, Remove.
-- Up from the cards goes to the top bar, Down to the dock; Down again slides to Spotlight, Up next and New tonight.
+- Up from the cards goes to the top bar, Down to the dock; Down again slides to the lower page: Spotlight,
+  **ONYX favourites** (channels, films and series from ONYX's sync; films and series resume in ONYX, channels open as
+  an ONYX search), Up next, New tonight, **Trending films** and **Trending series** (Trakt, Client ID only, cached
+  6 hours; Hold OK for More like this). Up and Down step one row at a time.
 - Home (or coming back from an app) returns to the last highlighted card or tile, even after a restart.
 
 ## Spotlight, search, ONYX and Trakt

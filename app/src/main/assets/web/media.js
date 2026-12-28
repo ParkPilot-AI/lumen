@@ -69,12 +69,20 @@
           };
         });
     },
+    /** ONYX favourites: channels first, then films and series, in ONYX's own order. */
     favourites() {
+      const order = { live: 0, movie: 1, series: 2 };
       return Object.values(onyx.data().favorites || {})
-        .filter(f => f && f.item && (f.kind === 'movie' || f.kind === 'series'))
-        .map(f => ({ id: 'fav:' + f.kind + ':' + f.item.id, kind: f.kind, item: Object.assign({ kind: f.kind }, f.item), title: f.item.name, art: f.item.icon, overview: f.item.plot || '' }));
+        .filter(f => f && f.item && f.item.name && order[f.kind] != null)
+        .sort((a, b) => (order[a.kind] - order[b.kind]) || ((a.i || 0) - (b.i || 0)))
+        .map(f => ({
+          id: 'fav:' + f.kind + ':' + f.item.id, kind: f.kind, item: Object.assign({ kind: f.kind }, f.item), title: f.item.name,
+          sub: f.kind === 'live' ? 'Channel' : f.kind === 'series' ? 'Series' : 'Film', logo: f.kind === 'live',
+          art: f.item.icon, overview: f.item.plot || '',
+        }));
     },
-    open(entry) { return nat().openOnyx(JSON.stringify(entry.item), ''); },
+    // Films and series open (and resume) in ONYX; channels open as an ONYX search for the channel's name.
+    open(entry) { return entry.kind === 'live' ? nat().openOnyx('', entry.title) : nat().openOnyx(JSON.stringify(entry.item), ''); },
   };
 
   // ============================================================ Trakt
@@ -233,6 +241,15 @@
         return out;
       });
     },
+    /** Most watched on Trakt right now: 'movies' or 'shows'. Public data (Client ID only). */
+    trending(type) {
+      return cached('trend.' + type, 6 * 3600e3, async () => {
+        const kind = type === 'shows' ? 'show' : 'movie';
+        const r = (await tget('/' + type + '/trending?extended=full,images&page=1&limit=24')) || [];
+        return r.map(x => x[kind]).filter(m => m && m.images && ((m.images.fanart || []).length || (m.images.thumb || []).length))
+          .slice(0, 16).map(m => entry(m, kind, { sub: [m.year, (m.genres || [])[0] ? (m.genres[0][0].toUpperCase() + m.genres[0].slice(1)).replace(/-/g, ' ') : ''].filter(Boolean).join(' · ') }));
+      });
+    },
     /** Title search across all films and series. */
     async search(q) {
       const r = (await tget('/search/movie,show?query=' + encodeURIComponent(q) + '&extended=full,images&page=1&limit=12')) || [];
@@ -300,6 +317,8 @@
     if (i % 2) return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(' + hue + ',55%,45%)"/><stop offset="1" stop-color="hsl(' + ((hue + 40) % 360) + ',50%,14%)"/></linearGradient></defs><rect width="400" height="600" fill="url(#a)"/><circle cx="200" cy="230" r="110" fill="hsl(' + hue + ',70%,75%)" opacity=".3"/></svg>');
     return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(' + hue + ',45%,30%)"/><stop offset="1" stop-color="hsl(' + ((hue + 60) % 360) + ',50%,12%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#a)"/><circle cx="' + (140 + i * 61 % 360) + '" cy="120" r="90" fill="hsl(' + hue + ',70%,70%)" opacity=".18"/><path d="M0 300 Q160 ' + (200 + i * 13 % 60) + ' 320 280 T640 260 V360 H0Z" fill="#000" opacity=".35"/></svg>');
   };
+  // Square channel logos, as IPTV playlists usually have.
+  const logo = (name, i) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" rx="30" fill="hsl(' + (i * 70 + 200) % 360 + ',55%,40%)"/><text x="100" y="118" text-anchor="middle" font-family="Arial" font-weight="700" font-size="44" fill="#fff">' + name.split(' ').map(w => w[0]).join('').slice(0, 3) + '</text></svg>');
   // Made-up titles: the preview's stand-ins, not real programmes.
   const cw = [
     ['episode', 'The Lighthouse Keepers', 2, 4, 'Fog Warning', 2340, 1100], ['movie', 'Northern Lines', 0, 0, '', 6600, 2400],
@@ -322,7 +341,9 @@
       const p = spec.path || '', ok = data => new Promise(res => setTimeout(() => res({ status: 200, data }), 200));
       if (p.indexOf('/rest/v1/rpc/onyx_sync_pull') === 0) {
         const since = body.p_since;
-        return ok(since ? [] : rows.map((r, i) => ({ doc: 'progress', key: r.key, value: r, at: r.updatedAt, seq: i + 1 })));
+        const favs = [['live', 'BBC One HD'], ['live', 'Channel 4'], ['live', 'Sky Sports Main Event'], ['movie', 'Northern Lines'], ['series', 'Kitchen Brigade'], ['series', 'Deep Field']]
+          .map((f, i) => ({ doc: 'favorites', key: f[0] + ':' + (700 + i), value: { kind: f[0], i, item: { id: 700 + i, name: f[1], icon: f[0] === 'live' ? logo(f[1], i) : scene(i + 3) } }, at: 1, seq: 100 + i }));
+        return ok(since ? [] : rows.map((r, i) => ({ doc: 'progress', key: r.key, value: r, at: r.updatedAt, seq: i + 1 })).concat(favs));
       }
       if (p.indexOf('/sync/watched/shows') === 0) return ok(tshows.map((t, i) => ({ last_watched_at: new Date(Date.now() - i * 86400e3).toISOString(), show: { title: t[0], year: 2025, ids: { trakt: 900 + i } } })));
       const prog = p.match(/^\/shows\/(\d+)\/progress/);
@@ -335,6 +356,7 @@
       if (p.indexOf('/oauth/device/code') === 0) return ok({ device_code: 'x', user_code: '7F3K9QX2', verification_url: 'https://trakt.tv/activate', expires_in: 600, interval: 5 });
       if (p.indexOf('/oauth/device/token') === 0) return new Promise(res => setTimeout(() => res({ status: 200, data: { access_token: 'a', refresh_token: 'r', created_at: Date.now() / 1000, expires_in: 7776000 } }), 2500));
       if (p.indexOf('/movies/trending') === 0) return ok(spotM.map((t, i) => ({ movie: mk(t, i, 'movie', new Date(Date.now() - (20 + i * 15) * 86400e3).toISOString().slice(0, 10)) })));
+      if (p.indexOf('/shows/trending') === 0) return ok(spotS.concat(tshows.map(t => [t[0], 'Drama', '', 1])).map((t, i) => ({ show: mk(t, i + 20, 'show') })));
       if (p.indexOf('/calendars/all/shows/premieres') === 0) return ok(spotS.map((t, i) => ({ episode: { season: t[3], number: 1 }, show: mk(t, i + 10, 'show') })));
       if (p.indexOf('/search/') === 0) {
         const q = decodeURIComponent((p.match(/query=([^&]*)/) || [])[1] || '').toLowerCase();
