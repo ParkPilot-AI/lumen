@@ -11,15 +11,27 @@
   <div class="scrim"></div>
 
   <div class="view" id="home" style="pointer-events:auto">
-    <div class="rowsview" id="rowsview"><div class="rows" id="rows"></div></div>
-    <div class="clock"><div class="t" id="time"></div><div class="d" id="date"></div></div>
-    <div class="status" id="status"></div>
+    <div class="ambient"><div class="amb tv"></div><div class="amb game"></div></div>
+    <div class="stage" id="stage">
+      <div class="page main" id="main">
+        <div class="topbar" id="topbar">
+          <div class="greet" id="greet"></div>
+          <div class="status" id="status"></div>
+        </div>
+        <div class="heroes" id="heroes"></div>
+        <div class="dockview"><div class="track" id="track"></div></div>
+        <div class="peek" id="peek"></div>
+      </div>
+      <div class="page more" id="more">
+        <div class="rowsview" id="rowsview"><div class="rows" id="rows"></div></div>
+      </div>
+    </div>
     <div class="credit" id="credit"></div>
     <div class="hintline" id="hintline"></div>
   </div>
 
   <div class="view apps" id="apps">
-    <div class="head"><h1>All apps</h1><span class="sub" id="appcount"></span></div>
+    <div class="head"><h1 id="apptitle">All apps</h1><span class="sub" id="appcount"></span></div>
     <div class="gridbox"><div class="grid" id="grid"></div></div>
     <div class="foot" id="afoot"></div>
   </div>

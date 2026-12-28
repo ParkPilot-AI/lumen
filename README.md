@@ -24,6 +24,22 @@ your favourite apps shown as their own official Android TV banners. Includes a m
 - **Motion:** tiles rise in on start, focus springs, rows and grids glide, panels slide, apps open with a
   zoom-and-fade, and Lumen fades back in when you return.
 
+## Home screen (4K OLED, TV + GeForce NOW)
+
+- Canvas `#0A0D12` (not pure black, so nothing smears while you move), cards `#141921`, GeForce NOW green `#76B900`,
+  TV cyan `#38BDF8`. Safe area 48dp × 28dp all round. No photo behind the home screen: a light radial wash turns
+  cool blue behind the TV card and deep green behind the GeForce NOW card when they're highlighted.
+- **Top bar** (64dp, at 65% until highlighted): greeting; Search; Apps; network dot (green connected, amber offline);
+  controller button (green with a pad connected, shows battery, opens Bluetooth settings); TV settings; Lumen
+  settings; clock with tabular numbers.
+- **Two hero cards**: TV (ONYX by default) and GeForce NOW, which also shows network and *Controller Ready* /
+  *No Gamepad*. Highlighted card grows to 105% with a 2.5dp ring in its colour; the other dims to 78%. Hold OK on a
+  card to choose a different app for it (also Settings › TV card app / GeForce NOW card app).
+- **Dock**: your other favourite apps as small 16:9 banners, dimmed to 60% until highlighted, then the All apps
+  tile. Hold OK: Launch, App info, Assign to TV, Assign to GeForce NOW, Move, Remove.
+- Up from the cards goes to the top bar, Down to the dock; Down again slides to Spotlight, Up next and New tonight.
+- Home (or coming back from an app) returns to the last highlighted card or tile, even after a restart.
+
 ## Spotlight, search, ONYX and Trakt
 
 - **Spotlight** (top of the home screen): new films (trending on Trakt, released in the last six months) and series

@@ -51,6 +51,8 @@
     wifi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>',
     eth: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M8 20v-4M12 20v-4M16 20v-4M9 9V5h6v4"/></svg>',
     off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l18 18M8.5 16a5 5 0 017 0M2 9a15 15 0 015.5-3.5M14 10a10 10 0 015 2.5"/></svg>',
+    tv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="12.5" rx="2"/><path d="M8 21h8M12 17.5V21M9 2.5l3 2.5 3-2.5"/></svg>',
+    sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>',
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l1.9 5.6 5.6 1.9-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg>',
@@ -125,24 +127,64 @@
   const rowHtml = (key, label, inner) => '<section class="row" data-row="' + key + '"><div class="rhead"><span class="rl">' + label +
     '</span><span class="ri"></span></div><div class="track" id="' + (key === 'apps' ? 'track' : 'track-' + key) + '">' + inner + '</div></section>';
 
+  // ---------------------------------------------------------------- hero slots
+  // Two big cards: TV (ONYX by default) and game streaming (GeForce NOW by default). Hold OK to reassign.
+  const HERO = {
+    tv: { key: 'hero.tv', prefer: ['tv.onyx.app'], title: () => 'TV', sub: 'Live Channels & Streams', icon: 'tv', label: 'TV' },
+    game: { key: 'hero.game', prefer: ['com.nvidia.geforcenow'], title: a => a ? a.label : 'GeForce NOW', sub: '', icon: 'pad', label: 'GeForce NOW' },
+  };
+  function heroPkg(slot) {
+    const h = HERO[slot], v = store.get(h.key, null);
+    if (v && S.byPkg[v]) return v;
+    return h.prefer.find(p => S.byPkg[p]) || null;
+  }
+  const isHero = pkg => pkg === heroPkg('tv') || pkg === heroPkg('game');
+  function assignHero(slot, pkg) {
+    store.set(HERO[slot].key, pkg); renderDock();
+    toast(esc(S.byPkg[pkg] ? S.byPkg[pkg].label : 'App') + ' is now on the ' + HERO[slot].label + ' card');
+  }
+  function heroHtml(slot) {
+    const h = HERO[slot], pkg = heroPkg(slot), a = pkg && S.byPkg[pkg];
+    const id = act('hero:' + slot, {
+      name: h.title(a),
+      select: () => (pkg ? launch(pkg) : openApps(slot)),
+      hold: () => openApps(slot),
+    });
+    let art;
+    if (a && a.banner) art = '<img class="hb" alt="" src="' + img(pkg, 'banner') + '" onerror="this.remove()">';
+    else if (a) art = '<div class="hfb"><img alt="" src="' + img(pkg, 'icon') + '"></div>';
+    else art = '<div class="hfb">' + I[h.icon] + '</div>';
+    let foot = '';
+    if (slot === 'game') {
+      const pad = S.controllers.length > 0, net = S.net !== 'none';
+      foot = '<div class="hstat"><span class="dot ' + (net ? 'ok' : 'warn') + '"></span>' + (net ? (S.net === 'ethernet' ? 'Ethernet' : 'Wi-Fi') : 'Offline') +
+        '<span class="sep"></span>' + I.pad + '<span class="' + (pad ? 'ready' : '') + '">' + (pad ? 'Controller Ready' : 'No Gamepad') + '</span></div>';
+    }
+    return '<div class="hero ' + slot + (a ? '' : ' empty') + '" data-f="' + id + '">' + art +
+      '<div class="hscrim"></div><div class="hcap"><div class="ht">' + esc(h.title(a)) + '</div>' +
+      '<div class="hs">' + esc(a ? (h.sub || '') : 'Hold OK to choose an app') + '</div>' + foot + '</div></div>';
+  }
+
   function renderDock() {
-    const c0 = cur(), keep = c0 && $('rows').contains(c0) ? c0.getAttribute('data-f') : null;
+    const c0 = cur(), keep = c0 && $('home').contains(c0) ? c0.getAttribute('data-f') : null;
+    $('heroes').innerHTML = heroHtml('tv') + heroHtml('game');
     let apps = '';
-    S.favs.forEach(pkg => {
+    S.favs.filter(p => !isHero(p)).forEach(pkg => {
       const a = S.byPkg[pkg];
       apps += tileHtml(a, act('fav:' + pkg, { name: a.label, select: () => launch(pkg), hold: () => favMenu(pkg) }), S.moving === pkg ? ' moving' : '');
     });
     apps += '<div class="tile add" data-f="' + act('dock:add', { name: 'All apps', select: () => openApps() }) + '">' + I.grid + '</div>';
+    $('track').innerHTML = apps;
     const m = M();
     let h = '';
     h += spotHtml();
-    h += rowHtml('apps', 'Apps', apps);
     if (ROWS.upnext.length) h += rowHtml('upnext', 'Up next', ROWS.upnext.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     if (ROWS.tonight.length) h += rowHtml('tonight', 'New tonight', ROWS.tonight.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     $('rows').innerHTML = h;
-    bindMouse($('rows'));
+    $('peek').innerHTML = h ? '<span>' + esc([ROWS.spot.length || $('sinfo') ? 'Spotlight' : '', ROWS.upnext.length ? 'Up next' : '', ROWS.tonight.length ? 'New tonight' : ''].filter(Boolean).join(' · ')) + '</span><i>▾</i>' : '';
+    bindMouse($('home'));
     spotPaint(true);
-    const el = keep && $('rows').querySelector('[data-f="' + cssEsc(keep) + '"]');
+    const el = keep && $('home').querySelector('[data-f="' + cssEsc(keep) + '"]');
     if (el && S.view === 'home') setFocus(el); else layoutRows(cur());
   }
 
@@ -152,7 +194,7 @@
     const view = $('rowsview'), rows = $('rows');
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 20, V = view.clientHeight, H = rows.scrollHeight;
     const clear = Math.round(2.8 * rem);                     // bottom fade + room for the highlight's zoom
-    const base = Math.max(Math.round(($('sinfo') ? 6.2 : 8.4) * rem), V - clear - H);
+    const base = 0;
     let y = base;
     const row = el && el.closest && el.closest('.row');
     if (row) {
@@ -162,7 +204,6 @@
     }
     view.scrollTop = 0; view.scrollLeft = 0;   // the WebView must never scroll this box natively; only the transforms move it
     rows.style.transform = 'translate3d(0,' + y + 'px,0)';
-    document.body.classList.toggle('scrolled', y < base - 1);
   }
 
   // ================================================================ spotlight
@@ -276,14 +317,16 @@
     }
   }
 
+  // Top bar: greeting on the left; Search, Apps, network, controller (opens Bluetooth), TV settings,
+  // Lumen settings and the clock on the right. It sits at 65% until something in it is highlighted.
   function renderStatus() {
-    const c = L.clock();
-    $('time').textContent = c.time; $('date').textContent = c.date;
-    let h = '';
+    const c = L.clock(), hr = new Date().getHours();
+    $('greet').textContent = hr < 12 ? 'Good Morning' : hr < 18 ? 'Good Afternoon' : 'Good Evening';
+    let pads = '';
     S.controllers.forEach(p => {
       let cls = 'bat', w = '', txt = '';
       if (p.wired) { cls += ' usb'; txt = 'USB'; }
-      else if (p.battery == null || p.battery < 0) { cls += ' unk'; txt = '?'; } // not reported (yet)
+      else if (p.battery == null || p.battery < 0) { cls += ' unk'; txt = ''; }
       else {
         const v = Math.max(0, Math.min(100, p.battery));
         if (v <= 15) cls += ' low'; else if (v <= 35) cls += ' mid';
@@ -291,22 +334,33 @@
         if (v <= 10 && !S.warned[p.id]) { S.warned[p.id] = 1; toast(esc(p.name) + ' battery is low (' + v + '%)'); }
         if (v > 20) delete S.warned[p.id];
       }
-      h += '<div class="pill" title="' + esc(p.name) + '">' + I.pad + '<span class="' + cls + '"><i' + w + '></i></span>' + (txt ? '<span>' + txt + '</span>' : '') + '</div>';
+      pads += '<span class="' + cls + '" title="' + esc(p.name) + '"><i' + w + '></i></span>' + (txt ? '<span class="pct">' + txt + '</span>' : '');
     });
-    h = '<div class="askbtn" data-f="' + act('allapps', { name: 'Apps', select: () => openApps() }) + '">' + I.grid + 'Apps</div>' +
-      '<div class="askbtn" data-f="' + act('ask', { name: 'Search', select: () => openSearch('', false) }) + '">' + I.search + 'Search</div>' + h;
-    h += '<div class="pill dim">' + (S.net === 'ethernet' ? I.eth : S.net === 'wifi' ? I.wifi : I.off) + '</div>';
-    h += '<div class="iconbtn" data-f="' + act('gear', { name: 'Settings', select: () => openSheet() }) + '">' + I.gear + '</div>';
+    const net = S.net !== 'none';
+    let h = '<div class="tbtn" data-f="' + act('ask', { name: 'Search', select: () => openSearch('', false) }) + '">' + I.search + '<span>Search</span></div>' +
+      '<div class="tbtn" data-f="' + act('allapps', { name: 'Apps', select: () => openApps() }) + '">' + I.grid + '<span>Apps</span></div>' +
+      '<span class="netdot ' + (net ? 'ok' : 'warn') + '" title="' + (net ? S.net : 'offline') + '"></span>' +
+      '<div class="tbtn pad' + (S.controllers.length ? ' on' : '') + '" data-f="' + act('bt', { name: 'Bluetooth', select: () => N.openBluetooth ? N.openBluetooth() : N.openSettings() }) + '">' + I.pad + pads + '</div>' +
+      '<div class="tbtn ic" data-f="' + act('tvset', { name: 'TV settings', select: () => N.openSettings() }) + '">' + I.gear + '</div>' +
+      '<div class="tbtn ic" data-f="' + act('gear', { name: 'Lumen settings', select: () => openSheet() }) + '">' + I.sliders + '</div>' +
+      '<span class="clk">' + esc(c.time) + '</span>';
     const kf = cur() && $('status').contains(cur()) ? cur().getAttribute('data-f') : null;
     $('status').innerHTML = h;
     bindMouse($('status'));
     if (kf) setFocus($('status').querySelector('[data-f="' + kf + '"]'));
+    // the GeForce NOW card's readiness line follows the network and controllers
+    const g = $('heroes') && $('heroes').querySelector('.hero.game');
+    if (g) { const f = g.classList.contains('focus'); g.outerHTML = heroHtml('game'); const n = $('heroes').querySelector('.hero.game'); bindMouse($('heroes')); if (f) setFocus(n); }
     renderHints();
   }
 
   function renderApps() {
+    const pick = S.pick;
+    $('apptitle').textContent = pick ? 'Choose the app for the ' + HERO[pick].label + ' card' : 'All apps';
     $('grid').innerHTML = S.apps.map(a => tileHtml(a, act('app:' + a.pkg, {
-      name: a.label, select: () => launch(a.pkg), hold: () => appMenu(a.pkg),
+      name: a.label,
+      select: () => { if (pick) { S.pick = null; pop(); assignHero(pick, a.pkg); setFocus($('heroes').querySelector('.hero.' + pick)); } else launch(a.pkg); },
+      hold: () => (pick ? null : appMenu(a.pkg)),
     }))).join('');
     $('appcount').textContent = S.apps.length + ' apps';
     bindMouse($('grid'));
@@ -364,6 +418,7 @@
   function pop() {
     const prev = S.stack.pop(); if (!prev) return false;
     if (S.view === 'setup') N.phoneStop();
+    if (S.view === 'apps') S.pick = null;
     if (S.view === 'traktv') S.tpoll = null;
     setView(prev.view);
     const el = prev.focus && layer().querySelector('[data-f="' + cssEsc(prev.focus) + '"]');
@@ -377,23 +432,22 @@
   const visible = el => el.offsetParent !== null || el.getClientRects().length > 0;
   const first = () => Array.from(layer().querySelectorAll('[data-f]')).find(visible) || null;
 
-  function openApps() { renderApps(); push('apps'); $('grid').style.transform = ''; setFocus(first()); }
+  function openApps(pick) {
+    S.pick = typeof pick === 'string' ? pick : null;
+    renderApps(); push('apps'); $('grid').style.transform = '';
+    const curPkg = S.pick && heroPkg(S.pick);
+    setFocus((curPkg && $('grid').querySelector('[data-f="app:' + cssEsc(curPkg) + '"]')) || first());
+  }
 
   // ---------------------------------------------------------------- settings
   function openSheet() { push('sheet'); renderSheet(); setFocus(first()); }
   function renderSheet(keepId) {
-    const rot = { hour: 'Every hour', day: 'Every day', never: 'Off' }[L.pref('rotate')] || 'Every hour';
     const homeTxt = S.home === 'off' ? 'Set up' : 'On';
     const items = [
       ['sec', 'Watching'],
-      ['w.onyx', 'ONYX Continue watching', M().onyx.ready() ? 'On · ' + (M().onyx.config().profile || 'main') : 'Set up', () => openSetup()],
+      ['w.onyx', 'ONYX (for AI search)', M().onyx.ready() ? 'On · ' + (M().onyx.config().profile || 'main') : 'Set up', () => openSetup()],
       ['w.trakt', 'Trakt', M().trakt.signedIn() ? (M().trakt.user() || 'Signed in') : 'Sign in', () => M().trakt.signedIn() ? traktMenu() : openTrakt()],
       ['w.phone', 'Set up from your phone', 'Sync code, keys', () => openSetup()],
-      ['sec', 'Background'],
-      ['bg.topic', 'Photo topic', L.pref('topicTitle'), () => openTopics('topic')],
-      ['bg.pick', 'Choose a photo', '', () => openPhotos()],
-      ['bg.rotate', 'Change photo', rot, () => { const o = ['hour', 'day', 'never']; store.set('rotate', o[(o.indexOf(L.pref('rotate')) + 1) % 3]); renderSheet('bg.rotate'); }],
-      ['bg.next', 'Next photo now', '', () => { nextBackground(true); toast('Loading a new photo…'); }],
       ['sec', 'Screensaver'],
       ['sv.topic', 'Screensaver topic', L.pref('saverTopicTitle'), () => openTopics('saverTopic')],
       ['sv.preview', 'Preview screensaver', '', () => { closeAll(); startSaver(); }],
@@ -401,7 +455,9 @@
       ['sec', 'General'],
       ['g.clock', 'Clock', L.pref('h24') ? '24-hour' : '12-hour', () => { store.set('h24', !L.pref('h24')); renderSheet('g.clock'); renderStatus(); }],
       ['g.home', 'Home button opens Lumen', homeTxt, () => S.home === 'off' ? (toast('Turn on “Lumen Home button” in Accessibility'), setTimeout(() => N.openHomeSettings(), 800)) : toast('Already on')],
-      ['g.key', 'Unsplash access key', L.isNative ? (store.get('key', '') ? 'Custom' : (N.unsplashKey() ? 'Built in' : 'Not set')) : 'Preview', () => keyMenu()],
+      ['g.key', 'Unsplash key (screensaver)', L.isNative ? (store.get('key', '') ? 'Custom' : (N.unsplashKey() ? 'Built in' : 'Not set')) : 'Preview', () => keyMenu()],
+      ['g.hero', 'TV card app', heroPkg('tv') ? S.byPkg[heroPkg('tv')].label : 'Choose', () => { closeAll(); openApps('tv'); }],
+      ['g.game', 'GeForce NOW card app', heroPkg('game') ? S.byPkg[heroPkg('game')].label : 'Choose', () => { closeAll(); openApps('game'); }],
       ['g.shield', 'SHIELD settings', '', () => N.openSettings()],
     ];
     $('list').innerHTML = items.map(it => it[0] === 'sec'
@@ -424,7 +480,7 @@
       const curSlug = L.pref(which);
       $('ggrid').innerHTML = topics.map(t => '<div class="thumb" data-f="' + act('t:' + t.slug, {
         name: t.title,
-        select: () => { store.set(which, t.slug); store.set(which + 'Title', t.title); if (which === 'topic') nextBackground(true); pop(); renderSheet(which === 'topic' ? 'bg.topic' : 'sv.topic'); },
+        select: () => { store.set(which, t.slug); store.set(which + 'Title', t.title); pop(); renderSheet(which === 'topic' ? 'bg.topic' : 'sv.topic'); },
       }) + '" style="background-image:url(&quot;' + esc(t.cover) + '&quot;)">' + (t.slug === curSlug ? '<span class="tick">' + I.check + '</span>' : '') +
         '<div class="cap">' + esc(t.title) + '</div></div>').join('');
       afterGallery();
@@ -463,23 +519,28 @@
   function favMenu(pkg) {
     const a = S.byPkg[pkg];
     menu(a.label, [
-      ['Move', () => { pop(); S.moving = pkg; renderDock(); setFocus(dockTile(pkg)); toast('Use ◀ ▶ to move it, then select to drop it'); }],
-      ['Remove from favourites', () => { saveFavs(S.favs.filter(p => p !== pkg)); pop(); renderDock(); setFocus(first()); }],
+      ['Launch', () => { pop(); launch(pkg); }],
       ['App info', () => { pop(); N.appInfo(pkg); }],
+      ['Assign to TV', () => { pop(); assignHero('tv', pkg); setFocus($('heroes').querySelector('.hero.tv')); }],
+      ['Assign to GeForce NOW', () => { pop(); assignHero('game', pkg); setFocus($('heroes').querySelector('.hero.game')); }],
+      ['Move in the dock', () => { pop(); S.moving = pkg; renderDock(); setFocus(dockTile(pkg)); toast('Use ◀ ▶ to move it, then select to drop it'); }],
+      ['Remove from the dock', () => { saveFavs(S.favs.filter(p => p !== pkg)); pop(); renderDock(); setFocus($('track').firstElementChild); }],
     ]);
   }
   function appMenu(pkg) {
     const a = S.byPkg[pkg], fav = S.favs.indexOf(pkg) >= 0;
     menu(a.label, [
-      [fav ? 'Remove from favourites' : 'Add to favourites', () => { saveFavs(fav ? S.favs.filter(p => p !== pkg) : S.favs.concat(pkg)); renderDock(); pop(); toast(fav ? 'Removed from favourites' : 'Added to favourites'); }],
+      ['Assign to TV', () => { closeAll(); assignHero('tv', pkg); setFocus($('heroes').querySelector('.hero.tv')); }],
+      ['Assign to GeForce NOW', () => { closeAll(); assignHero('game', pkg); setFocus($('heroes').querySelector('.hero.game')); }],
+      [fav ? 'Remove from the dock' : 'Add to the dock', () => { saveFavs(fav ? S.favs.filter(p => p !== pkg) : S.favs.concat(pkg)); renderDock(); pop(); toast(fav ? 'Removed from the dock' : 'Added to the dock'); }],
       ['App info', () => { pop(); N.appInfo(pkg); }],
     ]);
   }
   function keyMenu() {
     if (!L.isNative) { toast('The preview uses sample images'); return; }
     menu('Unsplash access key', [
-      ['Save', () => { const v = $('keyin').value.trim(); store.set('key', v); N.hideKeyboard(); store.set('cache.photos.' + L.pref('topic'), null); pop(); renderSheet('g.key'); nextBackground(true); }],
-      ['Use built-in key', () => { store.set('key', ''); N.hideKeyboard(); pop(); renderSheet('g.key'); nextBackground(true); }],
+      ['Save', () => { const v = $('keyin').value.trim(); store.set('key', v); N.hideKeyboard(); pop(); renderSheet('g.key'); }],
+      ['Use built-in key', () => { store.set('key', ''); N.hideKeyboard(); pop(); renderSheet('g.key'); }],
     ], '<div class="note">Free from unsplash.com/developers (create an app, copy its Access Key). Press OK on the box to type.</div>' +
       '<div class="field"><input id="keyin" readonly spellcheck="false" autocomplete="off" value="' + esc(store.get('key', '')) + '" placeholder="Access key"></div>');
     const box = $('keyin');
@@ -617,7 +678,7 @@
       saved.push(m.onyx.ready() ? 'ONYX connected' : 'ONYX needs both the sync code and username');
     }
     if (v.traktid) { store.set('trakt.id', v.traktid); store.set('cache.spot', null); saved.push('Trakt Client ID saved'); }
-    if (v.unsplash) { store.set('key', v.unsplash); store.set('cache.photos.' + L.pref('topic'), null); nextBackground(true); saved.push('Unsplash key saved'); }
+    if (v.unsplash) { store.set('key', v.unsplash); saved.push('Unsplash key saved (screensaver)'); }
     $('sstat').className = 'sstat ok';
     $('sstat').textContent = saved.length ? saved.join(' · ') : 'Nothing to change';
     refreshMedia(true);
@@ -672,6 +733,14 @@
     const old = cur(); if (old && old !== el) old.classList.remove('focus');
     el.classList.add('focus');
     S.focus[S.view] = el.getAttribute('data-f');
+    if (S.view === 'home') {
+      const b = document.body, f = el.getAttribute('data-f');
+      b.classList.toggle('below', !!el.closest('#more'));
+      b.classList.toggle('topfocus', !!el.closest('#topbar'));
+      b.classList.toggle('amb-tv', f === 'hero:tv');
+      b.classList.toggle('amb-game', f === 'hero:game');
+      S.homeFocus = f; store.set('homeFocus', f);
+    }
     keepVisible(el);
     if (S.view === 'home') showName(el);
     if (S.view === 'apps') $('appcount').textContent = (acts[el.getAttribute('data-f')] || {}).name || '';
@@ -738,11 +807,23 @@
     let items = Array.from(layer().querySelectorAll('[data-f]')).filter(visible);
     if (!c || !layer().contains(c)) { setFocus(items[0]); return; }
     if (c.getAttribute('data-f') === 'spot' && (dir === 'left' || dir === 'right')) { spotGo(dir === 'left' ? -1 : 1); return; }
-    if (c.getAttribute('data-f') === 'spot' && dir === 'down') {   // into the Apps row, at the first tile on screen
+    // from the hero cards: Up goes to the top bar, Down to the dock (at the first tile on screen)
+    if (c.closest('#heroes') && dir === 'down') {
       const t = Array.from($('track').children).find(e => e.getBoundingClientRect().left >= -2) || $('track').firstElementChild;
       setFocus(t); return;
     }
-    if (document.activeElement && document.activeElement.tagName === 'INPUT' && (dir === 'up' || dir === 'down')) { document.activeElement.blur(); N.hideKeyboard(); }
+    if (c.closest('#more') && dir === 'up' && c.closest('.row') === $('rows').firstElementChild) {
+      setFocus(dockTile(S.homeDock) || $('track').firstElementChild); return;
+    }
+    if (c.closest('#track') && dir === 'down') {   // down from the dock: the first row below (the Spotlight when shown)
+      const row = $('rows').firstElementChild; if (!row) return;
+      const cands = Array.from(row.querySelectorAll('[data-f]')), cx = c.getBoundingClientRect().left;
+      setFocus(cands.find(e => e.getBoundingClientRect().right > cx) || cands[0]); return;
+    }
+    if (c.closest('#track') && dir === 'up') {
+      setFocus($('heroes').querySelector(c.getBoundingClientRect().left + c.offsetWidth / 2 < window.innerWidth / 2 ? '.hero.tv' : '.hero.game')); return;
+    }    if (document.activeElement && document.activeElement.tagName === 'INPUT' && (dir === 'up' || dir === 'down')) { document.activeElement.blur(); N.hideKeyboard(); }
+    if (c.closest('#track')) S.homeDock = (c.getAttribute('data-f') || '').replace(/^fav:/, '');
     const tr = c.closest('.track, #status');
     if (tr && (dir === 'left' || dir === 'right')) {   // sideways never jumps to another row
       const sib = Array.from(tr.children).filter(e => e.hasAttribute('data-f')), i = sib.indexOf(c) + (dir === 'left' ? -1 : 1);
@@ -765,9 +846,10 @@
     if (best) setFocus(best);
   }
   function shift(d) {
-    const i = S.favs.indexOf(S.moving), k = i + d;
-    if (k < 0 || k >= S.favs.length) return;
-    const list = S.favs.slice(); list.splice(i, 1); list.splice(k, 0, S.moving);
+    const dock = S.favs.filter(p => !isHero(p)), i = dock.indexOf(S.moving), k = i + d;
+    if (i < 0 || k < 0 || k >= dock.length) return;
+    const list = S.favs.slice(), a = list.indexOf(S.moving), b = list.indexOf(dock[k]);
+    list[a] = dock[k]; list[b] = S.moving;
     saveFavs(list); renderDock(); setFocus(dockTile(S.moving));
   }
 
@@ -806,7 +888,7 @@
       case 'back': if (!pop() && S.view === 'home') setFocus(first()); return;
       case 'apps': return S.view === 'apps' ? pop() : (closeAll(), openApps());
       case 'menu': return S.view === 'sheet' ? pop() : (closeAll(), openSheet());
-      case 'home': closeAll(); setFocus($('track').firstElementChild); return;
+      case 'home': closeAll(); restoreFocus(); return;
     }
   }
   document.addEventListener('keydown', e => {
@@ -851,7 +933,7 @@
     $('ufoot').innerHTML = hint(back, 'Close');
     $('tfoot').innerHTML = hint(back, 'Cancel');
     $('hintline').className = 'hintline' + (k === 'xbox' ? ' xbox' : '');
-    $('hintline').innerHTML = S.view === 'home' ? hint(opt, 'Options') + (pads ? hint(all, 'All apps') : '') : '';
+    $('hintline').innerHTML = '';
   }
 
   let toastT;
@@ -860,24 +942,28 @@
   // ================================================================ events from Java
   window.LumenEvent = function (name) {
     if (name === 'apps') { loadApps(); renderDock(); if (S.view === 'apps') renderApps(); if (!cur()) setFocus(first()); }
-    else if (name === 'home') { if (S.saverOn) stopSaver(); closeAll(); setFocus($('track').firstElementChild); }
-    else if (name === 'resume') { $('launch').classList.remove('on'); refreshStatus(); renderStatus(); nextBackground(false); refreshMedia(false); }
+    else if (name === 'home') { if (S.saverOn) stopSaver(); closeAll(); restoreFocus(); }
+    else if (name === 'resume') { $('launch').classList.remove('on'); refreshStatus(); renderStatus(); refreshMedia(false); if (S.view === 'home' && !cur()) restoreFocus(); }
     else { refreshStatus(); renderStatus(); }
   };
 
   // ================================================================ boot
+  // Focus memory: Home (or coming back from an app) returns to the last highlighted card or tile.
+  function restoreFocus() {
+    const f = S.homeFocus || store.get('homeFocus', 'hero:tv');
+    const el = $('home').querySelector('[data-f="' + cssEsc(f) + '"]') || $('heroes').querySelector('.hero.tv');
+    setFocus(el);
+  }
   $('q').addEventListener('input', searchInput);
   $('sform').addEventListener('submit', e => { e.preventDefault(); $('q').blur(); N.hideKeyboard(); clearTimeout(sT); runSearch(true); });
   loadApps(); refreshStatus();
   document.body.classList.add('v-home');
   renderDock(); renderStatus();
-  $('rows').classList.add('enter');
-  setTimeout(() => $('rows').classList.remove('enter'), 1200);
-  setFocus($('track').firstElementChild);
-  nextBackground(false);
+  $('main').classList.add('enter');
+  setTimeout(() => $('main').classList.remove('enter'), 1200);
+  restoreFocus();
   refreshMedia(false);
   setInterval(renderStatus, 10000);
-  setInterval(() => nextBackground(false), 5 * 60e3);
   setInterval(() => refreshMedia(false), 10 * 60e3);
 
   // ================================================================ desktop mock of the Java bridge
@@ -902,7 +988,7 @@
         : [{ id: 5, name: 'Xbox Wireless Controller', xbox: true, battery: pad === 'low' ? 8 : 72 }]),
       network: () => JSON.stringify({ type: q.get('net') || 'wifi' }),
       homeOverride: () => 'on',
-      launch: () => 'ok', appInfo: () => toast('(preview) App info'), openSettings: () => toast('(preview) SHIELD settings'),
+      launch: () => 'ok', appInfo: () => toast('(preview) App info'), openSettings: () => toast('(preview) TV settings'), openBluetooth: () => toast('(preview) Bluetooth settings'),
       openHomeSettings: () => {}, openScreensaverSettings: () => toast('(preview) Opens Settings › Screen saver'),
       unsplashKey: () => 'preview', showKeyboard: () => {}, hideKeyboard: () => {},
       trakt: () => (/notrakt/.test(location.search) ? '{}' : '{"id":"preview","secret":"x"}'),

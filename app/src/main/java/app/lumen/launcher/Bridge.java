@@ -134,6 +134,18 @@ public class Bridge {
     }
 
     @JavascriptInterface
+    public void openBluetooth() {
+        main.post(new Runnable() {
+            @Override public void run() {
+                try { act.startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (ActivityNotFoundException | SecurityException e) {
+                    try { act.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) { }
+                }
+            }
+        });
+    }
+
+    @JavascriptInterface
     public void appInfo(String pkg) {
         start(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
