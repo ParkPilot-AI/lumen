@@ -77,7 +77,7 @@
         .sort((a, b) => (order[a.kind] - order[b.kind]) || ((a.i || 0) - (b.i || 0)))
         .map(f => ({
           id: 'fav:' + f.kind + ':' + f.item.id, kind: f.kind, item: Object.assign({ kind: f.kind }, f.item), title: f.item.name,
-          sub: f.kind === 'live' ? 'Channel' : f.kind === 'series' ? 'Series' : 'Film', logo: f.kind === 'live',
+          sub: f.kind === 'live' ? 'Channel' : f.kind === 'series' ? 'Series' : 'Film',
           tmdbId: f.item.tmdbId, year: f.item.year,
           art: f.item.icon, overview: f.item.plot || '',
         }));

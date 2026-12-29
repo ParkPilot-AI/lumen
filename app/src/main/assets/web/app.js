@@ -119,7 +119,7 @@
   function mediaCard(x, open, hold) {
     const id = act(x.id, { name: x.title, sub: [x.sub, x.note].filter(Boolean).join(' · '), select: () => openMedia(x, open), hold });
     const u = L.art(x.art);
-    return '<div class="tile media' + (u ? '' : ' noart') + (x.logo ? ' logo' : '') + '" data-f="' + esc(id) + '">' +
+    return '<div class="tile media' + (u ? '' : ' noart') + (x.kind === 'live' ? ' logo' : '') + '" data-f="' + esc(id) + '">' +
       (u ? '<img class="fg" alt="" src="' + esc(u) + '" onload="LumenUI.orient(this)" onerror="this.parentElement.classList.add(\'noart\')">' : '') +
       '<div class="mcap"><div class="mt">' + esc(x.title) + '</div>' + (x.sub ? '<div class="ms">' + esc(x.sub) + '</div>' : '') + '</div>' +
       (x.pct ? '<i class="bar"><b style="width:' + x.pct + '%"></b></i>' : '') + '</div>';
