@@ -127,6 +127,30 @@
   const rowHtml = (key, label, inner) => '<section class="row" data-row="' + key + '"><div class="rhead"><span class="rl">' + label +
     '</span><span class="ri"></span></div><div class="track" id="' + (key === 'apps' ? 'track' : 'track-' + key) + '">' + inner + '</div></section>';
 
+  // ---------------------------------------------------------------- calm re-renders
+  // Coming back from an app fires several refreshes in a row (resume, controllers reconnecting, network,
+  // ONYX/Trakt updates). Rebuilding the page each time recreated the highlighted card, so its zoom replayed
+  // from 100% again and again: the jitter. Now a part is only rebuilt when its content changed, and a
+  // rebuilt highlight comes back at full size without animating.
+  function setHTML(el, html) {
+    if (!el || el._h === html) return false;
+    el._h = html; el.innerHTML = html; return true;
+  }
+  function refocus(el) {
+    if (!el) return;
+    el.classList.add('nofx'); setFocus(el);
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('nofx')));
+  }
+  function swapNode(old, html, parent) {
+    if (old && old._h === html) return old;
+    const t = document.createElement('div'); t.innerHTML = html;
+    const n = t.firstElementChild; n._h = html;
+    const wasFocus = old && old.classList.contains('focus');
+    if (old) old.replaceWith(n); else parent.appendChild(n);
+    if (wasFocus) refocus(n);
+    return n;
+  }
+
   // ---------------------------------------------------------------- hero slots
   // Two big cards: TV (ONYX by default) and game streaming (GeForce NOW by default). Hold OK to reassign.
   const HERO = {
@@ -167,14 +191,18 @@
 
   function renderDock() {
     const c0 = cur(), keep = c0 && $('home').contains(c0) ? c0.getAttribute('data-f') : null;
-    $('heroes').innerHTML = heroHtml('tv') + heroHtml('game');
+    let changed = false;
+    ['tv', 'game'].forEach(slot => {
+      const old = $('heroes').querySelector('.hero.' + slot), html = heroHtml(slot);
+      if (!old || old._h !== html) { swapNode(old, html, $('heroes')); changed = true; }
+    });
     let apps = '';
     S.favs.filter(p => !isHero(p)).forEach(pkg => {
       const a = S.byPkg[pkg];
       apps += tileHtml(a, act('fav:' + pkg, { name: a.label, select: () => launch(pkg), hold: () => favMenu(pkg) }), S.moving === pkg ? ' moving' : '');
     });
     apps += '<div class="tile add" data-f="' + act('dock:add', { name: 'All apps', select: () => openApps() }) + '">' + I.grid + '</div>';
-    $('track').innerHTML = apps;
+    if (setHTML($('track'), apps)) changed = true;
     const m = M();
     let h = '';
     h += spotHtml();
@@ -183,13 +211,17 @@
     if (ROWS.tonight.length) h += rowHtml('tonight', 'New tonight', ROWS.tonight.map(x => mediaCard(x, () => m.trakt.open(x))).join(''));
     if (ROWS.trendM.length) h += rowHtml('trendm', 'Trending films', ROWS.trendM.map(x => mediaCard(x, () => m.trakt.open(x), () => mediaMenu(x))).join(''));
     if (ROWS.trendS.length) h += rowHtml('trends', 'Trending series', ROWS.trendS.map(x => mediaCard(x, () => m.trakt.open(x), () => mediaMenu(x))).join(''));
-    $('rows').innerHTML = h;
+    const rowsChanged = setHTML($('rows'), h);
+    if (rowsChanged) changed = true;
     const parts = [h.indexOf('spotrow') >= 0 ? 'Spotlight' : '', ROWS.favs.length ? 'ONYX favourites' : '', ROWS.upnext.length ? 'Up next' : '', ROWS.trendM.length || ROWS.trendS.length ? 'Trending' : ''].filter(Boolean);
-    $('peek').innerHTML = h ? '<span>' + esc(parts.join(' · ')) + '</span><i>▾</i>' : '';
+    setHTML($('peek'), h ? '<span>' + esc(parts.join(' · ')) + '</span><i>▾</i>' : '');
+    if (!changed) return;
     bindMouse($('home'));
-    spotPaint(true);
+    if (rowsChanged) spotPaint(true);
     const el = keep && $('home').querySelector('[data-f="' + cssEsc(keep) + '"]');
-    if (el && S.view === 'home') setFocus(el); else layoutRows(cur());
+    if (el && S.view === 'home' && !el.classList.contains('focus')) refocus(el);
+    else if (el && S.view === 'home') keepVisible(el);
+    else layoutRows(cur());
   }
 
   // Rows start below the clock (bottom-aligned when they all fit). Going down a row that would fall off
@@ -353,15 +385,16 @@
       '<span class="netdot ' + (net ? 'ok' : 'warn') + '" title="' + (net ? S.net : 'offline') + '"></span>' +
       '<div class="tbtn pad' + (S.controllers.length ? ' on' : '') + '" data-f="' + act('bt', { name: 'Bluetooth', select: () => N.openBluetooth ? N.openBluetooth() : N.openSettings() }) + '">' + I.pad + pads + '</div>' +
       '<div class="tbtn ic" data-f="' + act('tvset', { name: 'TV settings', select: () => N.openSettings() }) + '">' + I.gear + '</div>' +
-      '<div class="tbtn ic" data-f="' + act('gear', { name: 'Lumen settings', select: () => openSheet() }) + '">' + I.sliders + '</div>' +
-      '<span class="clk">' + esc(c.time) + '</span>';
+      '<div class="tbtn ic" data-f="' + act('gear', { name: 'Lumen settings', select: () => openSheet() }) + '">' + I.sliders + '</div>';
+    if ($('clk').textContent !== c.time) $('clk').textContent = c.time;
     const kf = cur() && $('status').contains(cur()) ? cur().getAttribute('data-f') : null;
-    $('status').innerHTML = h;
-    bindMouse($('status'));
-    if (kf) setFocus($('status').querySelector('[data-f="' + kf + '"]'));
-    // the GeForce NOW card's readiness line follows the network and controllers
+    if (setHTML($('status'), h)) {
+      bindMouse($('status'));
+      if (kf) refocus($('status').querySelector('[data-f="' + kf + '"]'));
+    }
+    // the GeForce NOW card's readiness line follows the network and controllers (rebuilt only if it changed)
     const g = $('heroes') && $('heroes').querySelector('.hero.game');
-    if (g) { const f = g.classList.contains('focus'); g.outerHTML = heroHtml('game'); const n = $('heroes').querySelector('.hero.game'); bindMouse($('heroes')); if (f) setFocus(n); }
+    if (g) { const n = swapNode(g, heroHtml('game'), $('heroes')); if (n !== g) bindMouse($('heroes')); }
     renderHints();
   }
 
@@ -964,8 +997,12 @@
   window.LumenEvent = function (name) {
     if (name === 'apps') { loadApps(); renderDock(); if (S.view === 'apps') renderApps(); if (!cur()) setFocus(first()); }
     else if (name === 'home') { if (S.saverOn) stopSaver(); closeAll(); restoreFocus(); }
-    else if (name === 'resume') { $('launch').classList.remove('on'); refreshStatus(); renderStatus(); refreshMedia(false); if (S.view === 'home' && !cur()) restoreFocus(); }
-    else { refreshStatus(); renderStatus(); }
+    else if (name === 'resume') {
+      $('launch').classList.remove('on'); refreshStatus(); renderStatus();
+      if (S.view === 'home' && !cur()) restoreFocus();
+      clearTimeout(S.resT); S.resT = setTimeout(() => refreshMedia(false), 600);   // after the return animation
+    }
+    else { clearTimeout(S.evT); S.evT = setTimeout(() => { refreshStatus(); renderStatus(); }, 250); }   // bursts → one update
   };
 
   // ================================================================ boot
@@ -973,7 +1010,7 @@
   function restoreFocus() {
     const f = S.homeFocus || store.get('homeFocus', 'hero:tv');
     const el = $('home').querySelector('[data-f="' + cssEsc(f) + '"]') || $('heroes').querySelector('.hero.tv');
-    setFocus(el);
+    if (el && !el.classList.contains('focus')) setFocus(el);
   }
   $('q').addEventListener('input', searchInput);
   $('sform').addEventListener('submit', e => { e.preventDefault(); $('q').blur(); N.hideKeyboard(); clearTimeout(sT); runSearch(true); });
