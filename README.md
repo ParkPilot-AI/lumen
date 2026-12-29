@@ -43,6 +43,14 @@ your favourite apps shown as their own official Android TV banners. Includes a m
   6 hours; Hold OK for More like this). Up and Down step one row at a time.
 - Home (or coming back from an app) returns to the last highlighted card or tile, even after a restart.
 
+## Artwork (TMDB)
+
+With a free TMDB key (Settings › Set up from your phone › TMDB; the short API key or the long read access token),
+films and series in the Spotlight and rows use TMDB's large backdrops (w780 on cards, w1280 in the Spotlight) and
+title logos, looked up by the TMDB id from Trakt or ONYX, else title and year. Results are kept on the TV for 30 days
+(7 for "not found"). Channel logos are left alone. Without a key, Trakt's large fanart is used.
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ## Spotlight, search, ONYX and Trakt
 
 - **Spotlight** (top of the home screen): new films (trending on Trakt, released in the last six months) and series

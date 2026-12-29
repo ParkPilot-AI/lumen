@@ -78,6 +78,7 @@
         .map(f => ({
           id: 'fav:' + f.kind + ':' + f.item.id, kind: f.kind, item: Object.assign({ kind: f.kind }, f.item), title: f.item.name,
           sub: f.kind === 'live' ? 'Channel' : f.kind === 'series' ? 'Series' : 'Film', logo: f.kind === 'live',
+          tmdbId: f.item.tmdbId, year: f.item.year,
           art: f.item.icon, overview: f.item.plot || '',
         }));
     },
@@ -116,7 +117,7 @@
   function entry(m, kind, extra) {
     const im = m.images || {};
     return Object.assign({
-      id: 'tx:' + kind + ':' + m.ids.trakt, kind, title: m.title, year: m.year,
+      id: 'tx:' + kind + ':' + m.ids.trakt, kind, title: m.title, year: m.year, tmdbId: m.ids && m.ids.tmdb,
       art: pick(im, 'fanart') || pick(im, 'thumb') || pick(im, 'poster'), wide: pick(im, 'fanart') || pick(im, 'thumb'),
       poster: pick(im, 'poster'), logo: pick(im, 'logo') || pick(im, 'clearart'),
       overview: m.overview || '', genres: m.genres || [], runtime: m.runtime, rating: m.rating, cert: m.certification || '',
@@ -124,7 +125,7 @@
   }
   const img = (o) => {
     const im = o && o.images; if (!im) return '';
-    const u = (im.thumb && im.thumb[0]) || (im.fanart && im.fanart[0]) || (im.poster && im.poster[0]) || '';
+    const u = (im.fanart && im.fanart[0]) || (im.thumb && im.thumb[0]) || (im.poster && im.poster[0]) || '';
     return u ? (/^(https?|data):/.test(u) ? u : 'https://' + u) : '';
   };
   const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -178,7 +179,7 @@
             const n = p && p.next_episode; if (!n) continue;
             const show = await tget('/shows/' + id + '?extended=full,images');
             out.push({
-              id: 'tn:' + id, kind: 'show', title: w.show.title, year: w.show.year,
+              id: 'tn:' + id, kind: 'show', title: w.show.title, year: w.show.year, tmdbId: w.show.ids && w.show.ids.tmdb,
               sub: 'S' + n.season + ' E' + n.number + (n.title ? ' · ' + n.title : ''),
               note: 'Next episode', art: img(show), overview: show.overview || '', genres: show.genres, runtime: show.runtime,
             });
@@ -193,7 +194,7 @@
       return cached('tonight.' + ymd(new Date()), 60 * 60e3, async () => {
         const list = (await tget('/calendars/my/shows/' + ymd(new Date()) + '/1?extended=full,images')) || [];
         return list.slice(0, 12).map(x => ({
-          id: 'tt:' + x.show.ids.trakt + ':' + x.episode.season + 'x' + x.episode.number, kind: 'show', title: x.show.title,
+          id: 'tt:' + x.show.ids.trakt + ':' + x.episode.season + 'x' + x.episode.number, kind: 'show', title: x.show.title, tmdbId: x.show.ids && x.show.ids.tmdb,
           sub: new Date(x.first_aired).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · S' + x.episode.season + ' E' + x.episode.number,
           note: 'New tonight', art: img(x.show) || img(x.episode), overview: x.episode.overview || x.show.overview || '', genres: x.show.genres, runtime: x.show.runtime,
         }));
@@ -291,6 +292,91 @@
     },
   };
 
+  // ============================================================ TMDB artwork
+  // With a free TMDB key (v3 key, or the long v4 read token), films and series get TMDB's large
+  // backdrops (w780 on cards, w1280 in the Spotlight) and title logos instead of provider or Trakt
+  // pictures. Lookups use the TMDB id from Trakt or ONYX when there is one, else title + year, and
+  // are remembered on the TV (30 days; "not found" for 7). Same approach as ONYX's own artwork.
+  const TM = { host: 'api.themoviedb.org', img: 'https://image.tmdb.org/t/p' };
+  const tmKey = () => String(store.get('tmdb.key', '') || '').trim();
+  const tmNorm = s => String(s || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, '');
+  let tmActive = 0; const tmQueue = [];
+  const tmSlot = () => new Promise(r => (tmActive < 4 ? (tmActive++, r()) : tmQueue.push(r)));
+  const tmFree = () => { const n = tmQueue.shift(); n ? n() : tmActive--; };
+  const tmdb = {
+    available() { return !!tmKey(); },
+    async call(path, params) {
+      const k = tmKey(), q = [], headers = { Accept: 'application/json' };
+      Object.keys(params || {}).forEach(a => { if (params[a] !== '' && params[a] != null) q.push(a + '=' + encodeURIComponent(params[a])); });
+      if (k.length > 40) headers.Authorization = 'Bearer ' + k; else q.push('api_key=' + encodeURIComponent(k));
+      await tmSlot();
+      try {
+        const r = await L.request({ host: TM.host, method: 'GET', path: '/3' + path + (q.length ? '?' + q.join('&') : ''), headers });
+        if (r.status === 401) throw Object.assign(new Error('key'), { fatal: true });
+        if (r.status !== 200) throw new Error('net');
+        return r.data;
+      } finally { tmFree(); }
+    },
+    key(x) {
+      const kind = x.kind === 'series' || x.kind === 'show' ? 'tv' : 'movie';
+      return kind + ':' + (x.tmdbId ? 't' + x.tmdbId : tmNorm(x.title) + '|' + (x.year || ''));
+    },
+    cache() { return store.get('tmdb.art', null) || {}; },
+    /** Saved artwork for an item: {b, p, l} (TMDB paths), null for "not found", undefined if not looked up. */
+    known(x) {
+      const h = tmdb.cache()[tmdb.key(x)];
+      if (!h || Date.now() - h.at > (h.miss ? 7 : 30) * 864e5) return undefined;
+      return h.miss ? null : h;
+    },
+    async lookup(x) {
+      const kind = x.kind === 'series' || x.kind === 'show' ? 'tv' : 'movie';
+      let id = x.tmdbId;
+      if (!id) {
+        const run = y => tmdb.call('/search/' + kind, Object.assign({ query: x.title, include_adult: 'false' }, y ? (kind === 'tv' ? { first_air_date_year: y } : { year: y }) : {}));
+        let r = await run(x.year);
+        if (!(r && r.results && r.results.length) && x.year) r = await run(null);
+        const list = (r && r.results) || [];
+        const exact = list.filter(o => tmNorm(o.title || o.name) === tmNorm(x.title) || tmNorm(o.original_title || o.original_name) === tmNorm(x.title));
+        const pool = exact.length ? exact : list;
+        const hit = (x.year && pool.find(o => String(o.release_date || o.first_air_date || '').indexOf(String(x.year)) === 0)) || pool[0];
+        id = hit && hit.id;
+      }
+      let v = null;
+      if (id) {
+        const d = await tmdb.call('/' + kind + '/' + id, { language: 'en-GB', append_to_response: 'images', include_image_language: 'en,null' });
+        const logos = ((d.images && d.images.logos) || []).slice().sort((a, b) => ((b.iso_639_1 === 'en') - (a.iso_639_1 === 'en')) || ((b.vote_average || 0) - (a.vote_average || 0)));
+        const back = d.backdrop_path || (((d.images && d.images.backdrops) || [])[0] || {}).file_path;
+        v = { b: back || '', p: d.poster_path || '', l: (logos[0] && logos[0].file_path) || '' };
+      }
+      const c = tmdb.cache(), keys = Object.keys(c);
+      if (keys.length > 600) keys.sort((a, b) => c[a].at - c[b].at).slice(0, 150).forEach(k => delete c[k]);
+      c[tmdb.key(x)] = v ? Object.assign({ at: Date.now() }, v) : { at: Date.now(), miss: true };
+      store.set('tmdb.art', c);
+      return v;
+    },
+    apply(x, v) {
+      if (!v) return false;
+      let changed = false;
+      if (v.b) { const card = TM.img + '/w780' + v.b, wide = TM.img + '/w1280' + v.b; if (x.art !== card) { x.art = card; x.wide = wide; changed = true; } }
+      if (v.p && x.poster !== TM.img + '/w500' + v.p) { x.poster = TM.img + '/w500' + v.p; }
+      if (v.l && x.logo !== TM.img + '/w500' + v.l) { x.logo = TM.img + '/w500' + v.l; changed = true; }
+      return changed;
+    },
+    /** Use saved artwork right away (no flash of the old picture). */
+    applyKnown(list) { if (tmdb.available()) (list || []).forEach(x => { if (x && x.kind !== 'live' && x.title) tmdb.apply(x, tmdb.known(x)); }); return list; },
+    /** Look up what isn't saved yet; → true if any picture changed. */
+    async enrich(list) {
+      if (!tmdb.available()) return false;
+      let changed = false;
+      await Promise.all((list || []).filter(x => x && x.kind !== 'live' && x.title).map(async x => {
+        const k = tmdb.known(x);
+        if (k !== undefined) { if (tmdb.apply(x, k)) changed = true; return; }
+        try { if (tmdb.apply(x, await tmdb.lookup(x))) changed = true; } catch (e) { if (e.fatal) throw e; }
+      }));
+      return changed;
+    },
+  };
+
   // ============================================================ search with Claude
   // Free text ("something like Slow Horses but lighter", "a feel-good family film") → titles from
   // everything, not just what the household is watching. What they watch is sent as a hint only.
@@ -308,7 +394,7 @@
     },
   };
 
-  window.LumenMedia = { onyx, trakt, picks, ai };
+  window.LumenMedia = { onyx, trakt, picks, ai, tmdb };
 
   // ============================================================ browser preview: sample data
   if (L.isNative) return;
@@ -356,6 +442,11 @@
       if (p.indexOf('/oauth/device/code') === 0) return ok({ device_code: 'x', user_code: '7F3K9QX2', verification_url: 'https://trakt.tv/activate', expires_in: 600, interval: 5 });
       if (p.indexOf('/oauth/device/token') === 0) return new Promise(res => setTimeout(() => res({ status: 200, data: { access_token: 'a', refresh_token: 'r', created_at: Date.now() / 1000, expires_in: 7776000 } }), 2500));
       if (p.indexOf('/movies/trending') === 0) return ok(spotM.map((t, i) => ({ movie: mk(t, i, 'movie', new Date(Date.now() - (20 + i * 15) * 86400e3).toISOString().slice(0, 10)) })));
+      if (spec.host === 'api.themoviedb.org') {
+        if (p.indexOf('/3/search/') === 0) return ok({ results: [{ id: 99000 + (p.length % 50), title: decodeURIComponent((p.match(/query=([^&]*)/) || [])[1] || ''), name: decodeURIComponent((p.match(/query=([^&]*)/) || [])[1] || '') }] });
+        const n = Number((p.match(/\/(\d+)\?/) || [])[1]) || 1;
+        return ok({ backdrop_path: '/mock' + n + '.jpg', poster_path: '/mockp' + n + '.jpg', images: { logos: [] } });
+      }
       if (p.indexOf('/shows/trending') === 0) return ok(spotS.concat(tshows.map(t => [t[0], 'Drama', '', 1])).map((t, i) => ({ show: mk(t, i + 20, 'show') })));
       if (p.indexOf('/calendars/all/shows/premieres') === 0) return ok(spotS.map((t, i) => ({ episode: { season: t[3], number: 1 }, show: mk(t, i + 10, 'show') })));
       if (p.indexOf('/search/') === 0) {

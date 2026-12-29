@@ -189,7 +189,23 @@
       '<div class="hs">' + esc(a ? (h.sub || '') : 'Hold OK to choose an app') + '</div>' + foot + '</div></div>';
   }
 
+  const MEDIA_ROWS = ['spot', 'favs', 'upnext', 'tonight', 'trendM', 'trendS'];
+  // TMDB artwork: saved pictures go straight in; new lookups run in the background and redraw once.
+  let tmT = null, tmBusy = false;
+  function enrichArt() {
+    const m = M(); if (!m || !m.tmdb.available()) return;
+    clearTimeout(tmT);
+    tmT = setTimeout(async () => {
+      if (tmBusy) { enrichArt(); return; }
+      tmBusy = true;
+      try { if (await m.tmdb.enrich([].concat(...MEDIA_ROWS.map(k => ROWS[k])))) renderDock(); }
+      catch (e) { if (e.fatal) toast('TMDB didn’t accept the API key. Check it in Set up from your phone.'); }
+      tmBusy = false;
+    }, 400);
+  }
+
   function renderDock() {
+    const mm = M(); if (mm && mm.tmdb.available()) MEDIA_ROWS.forEach(k => mm.tmdb.applyKnown(ROWS[k]));
     const c0 = cur(), keep = c0 && $('home').contains(c0) ? c0.getAttribute('data-f') : null;
     let changed = false;
     ['tv', 'game'].forEach(slot => {
@@ -336,6 +352,9 @@
 
   async function refreshMedia(force) {
     const m = M(); if (!m) return;
+    try { await refreshMediaRows(m, force); } finally { enrichArt(); }
+  }
+  async function refreshMediaRows(m, force) {
     ROWS.cw = m.onyx.ready() ? m.onyx.continueWatching() : [];
     ROWS.favs = m.onyx.ready() ? m.onyx.favourites() : [];
     if (!(m.trakt.available() && m.trakt.signedIn())) { ROWS.upnext = []; ROWS.tonight = []; }
@@ -500,6 +519,9 @@
       ['g.clock', 'Clock', L.pref('h24') ? '24-hour' : '12-hour', () => { store.set('h24', !L.pref('h24')); renderSheet('g.clock'); renderStatus(); }],
       ['g.home', 'Home button opens Lumen', homeTxt, () => S.home === 'off' ? (toast('Turn on “Lumen Home button” in Accessibility'), setTimeout(() => N.openHomeSettings(), 800)) : toast('Already on')],
       ['g.key', 'Unsplash key (screensaver)', L.isNative ? (store.get('key', '') ? 'Custom' : (N.unsplashKey() ? 'Built in' : 'Not set')) : 'Preview', () => keyMenu()],
+      ['g.tmdb', 'TMDB artwork', M() && M().tmdb.available() ? 'On' : 'Off', () => toast(M() && M().tmdb.available()
+        ? 'Large pictures and title logos from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.'
+        : 'Add a free TMDB API key in Set up from your phone for large, sharp film and series pictures')],
       ['g.hero', 'TV card app', heroPkg('tv') ? S.byPkg[heroPkg('tv')].label : 'Choose', () => { closeAll(); openApps('tv'); }],
       ['g.game', 'GeForce NOW card app', heroPkg('game') ? S.byPkg[heroPkg('game')].label : 'Choose', () => { closeAll(); openApps('game'); }],
       ['g.shield', 'SHIELD settings', '', () => N.openSettings()],
@@ -721,6 +743,7 @@
       m.onyx.setConfig(next);
       saved.push(m.onyx.ready() ? 'ONYX connected' : 'ONYX needs both the sync code and username');
     }
+    if (v.tmdbkey) { store.set('tmdb.key', v.tmdbkey); store.set('tmdb.art', null); saved.push('TMDB key saved'); setTimeout(enrichArt, 500); }
     if (v.traktid) { store.set('trakt.id', v.traktid); store.set('cache.spot', null); saved.push('Trakt Client ID saved'); }
     if (v.unsplash) { store.set('key', v.unsplash); saved.push('Unsplash key saved (screensaver)'); }
     $('sstat').className = 'sstat ok';

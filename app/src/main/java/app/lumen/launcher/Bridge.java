@@ -233,7 +233,7 @@ public class Bridge {
 
     /** The only hosts the page may reach through request(). */
     static final String ONYX_SYNC_HOST = "oqxkqxakgyyolthreuod.supabase.co";
-    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("api.unsplash.com", "api.trakt.tv", "auth.trakt.tv", ONYX_SYNC_HOST));
+    private static final Set<String> HOSTS = new HashSet<>(Arrays.asList("api.unsplash.com", "api.trakt.tv", "auth.trakt.tv", "api.themoviedb.org", ONYX_SYNC_HOST));
 
     /**
      * spec = {host, method, path, headers:{}, body}. Answers window.__lumenDone(id, status, body).
